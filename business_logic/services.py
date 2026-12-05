@@ -436,3 +436,18 @@ def edit_internship(admin_id, internship_id,
 
     return True, "Internship updated successfully."
 
+def view_all_applications(admin_id):
+
+    if not has_role(admin_id, "Admin"):
+        return []
+
+    return repo.get_all_applications()
+
+
+def view_supervisors(admin_id):
+
+    if not has_role(admin_id, "Admin"):
+        return []
+
+    return repo.get_supervisors()
+
