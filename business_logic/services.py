@@ -375,3 +375,64 @@ def save_evaluation(supervisor_id, app_id,
     )
 
     return True, "Evaluation saved successfully."
+                        
+def view_companies(admin_id):
+    if not has_role(admin_id, "Admin"):
+        return []
+
+    return repo.get_companies()
+
+
+def view_internships(admin_id):
+    if not has_role(admin_id, "Admin"):
+        return []
+
+    return repo.get_internships()
+
+
+def edit_internship(admin_id, internship_id,
+                    company_id, title, min_gpa,
+                    capacity, start_date,
+                    description=""):
+
+    from datetime import date
+
+    if not has_role(admin_id, "Admin"):
+        return False, "Access denied."
+
+    if repo.get_internship_by_id(internship_id) is None:
+        return False, "Internship not found."
+
+    try:
+        min_gpa = float(min_gpa)
+        capacity = int(capacity)
+        date.fromisoformat(start_date)
+
+    except (ValueError, TypeError):
+        return False, "Invalid GPA, capacity or date."
+
+    if not title.strip():
+        return False, "Title is required."
+
+    if not 0 <= min_gpa <= 4:
+        return False, "GPA must be between 0 and 4."
+
+    if capacity < 0:
+        return False, "Capacity cannot be negative."
+
+    try:
+        repo.update_internship(
+            internship_id,
+            company_id,
+            title.strip(),
+            min_gpa,
+            capacity,
+            start_date,
+            description
+        )
+
+    except sqlite3.IntegrityError:
+        return False, "Invalid internship data."
+
+    return True, "Internship updated successfully."
+
