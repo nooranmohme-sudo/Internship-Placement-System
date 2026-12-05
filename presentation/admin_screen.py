@@ -1,22 +1,25 @@
 
 import tkinter as tk
 from tkinter import ttk, messagebox
+from datetime import date
 
 from business_logic.services import (
-    view_available_internships,
-    view_student_applications,
-    apply_internship
+    create_company,
+    create_internship,
+    view_companies,
+    view_internships,
+    edit_internship
 )
 
 
-class StudentScreen:
+class AdminScreen:
 
     def __init__(self, root, user):
         self.root = root
         self.user = user
-        self.student_id = user["user_id"]
+        self.admin_id = user["user_id"]
 
-        self.root.title("Student Dashboard")
+        self.root.title("Admin Dashboard")
         self.root.geometry("1100x750")
         self.root.configure(bg="#F1F5F9")
 
@@ -28,17 +31,15 @@ class StudentScreen:
         for widget in self.root.winfo_children():
             widget.destroy()
 
-        # Header
         header = tk.Frame(
             self.root,
-            bg="#1E3A8A",
-            height=70
+            bg="#1E3A8A"
         )
         header.pack(fill="x")
 
         tk.Label(
             header,
-            text="Student Dashboard",
+            text="Admin Dashboard",
             font=("Arial", 22, "bold"),
             bg="#1E3A8A",
             fg="white"
@@ -48,44 +49,98 @@ class StudentScreen:
             header,
             text="Logout",
             command=self.logout,
-            bg="white",
-            fg="#1E3A8A",
             width=12
         ).pack(side="right", padx=25)
 
-        # Student Information
-        info = tk.Frame(
-            self.root,
-            bg="#F1F5F9"
-        )
-        info.pack(fill="x", padx=25, pady=15)
-
         tk.Label(
-            info,
+            self.root,
             text=f"Welcome, {self.user['full_name']}!",
             font=("Arial", 20, "bold"),
             bg="#F1F5F9",
             fg="#1E3A8A"
-        ).pack(anchor="w")
+        ).pack(anchor="w", padx=25, pady=15)
 
-        tk.Label(
-            info,
-            text=f"Your GPA: {self.user['gpa']}",
-            font=("Arial", 14),
-            bg="#F1F5F9"
-        ).pack(anchor="w", pady=5)
-
-        # Available Internships
-        available_frame = tk.LabelFrame(
+        buttons = tk.Frame(
             self.root,
-            text="Available Internships",
+            bg="#F1F5F9"
+        )
+        buttons.pack(fill="x", padx=25, pady=10)
+
+        actions = [
+            ("Add Company", self.add_company),
+            ("Add Internship", self.add_internship),
+            ("Edit Internship", self.edit_selected),
+            ("Manage Applications", self.open_applications),
+            ("Refresh", self.refresh_data)
+        ]
+
+        for text, command in actions:
+
+            tk.Button(
+                buttons,
+                text=text,
+                command=command,
+                bg="#1E3A8A",
+                fg="white",
+                padx=12,
+                pady=8
+            ).pack(side="left", padx=5)
+
+        # Companies Table
+
+        companies_frame = tk.LabelFrame(
+            self.root,
+            text="Registered Companies",
             font=("Arial", 14, "bold"),
             bg="white",
             padx=10,
             pady=10
         )
 
-        available_frame.pack(
+        companies_frame.pack(
+            fill="both",
+            expand=True,
+            padx=25,
+            pady=10
+        )
+
+        self.companies_tree = ttk.Treeview(
+            companies_frame,
+            columns=("ID", "Company", "Email"),
+            show="headings",
+            height=6
+        )
+
+        for column in ("ID", "Company", "Email"):
+
+            self.companies_tree.heading(
+                column,
+                text=column
+            )
+
+            self.companies_tree.column(
+                column,
+                anchor="center",
+                width=200
+            )
+
+        self.companies_tree.pack(
+            fill="both",
+            expand=True
+        )
+
+        # Internships Table
+
+        internships_frame = tk.LabelFrame(
+            self.root,
+            text="Internships Management",
+            font=("Arial", 14, "bold"),
+            bg="white",
+            padx=10,
+            pady=10
+        )
+
+        internships_frame.pack(
             fill="both",
             expand=True,
             padx=25,
@@ -102,20 +157,22 @@ class StudentScreen:
         )
 
         self.internships_tree = ttk.Treeview(
-            available_frame,
+            internships_frame,
             columns=columns,
             show="headings",
             selectmode="browse",
             height=7
         )
 
-        widths = (50, 160, 230, 90, 80, 120)
+        widths = (50, 160, 220, 90, 80, 120)
 
         for column, width in zip(columns, widths):
+
             self.internships_tree.heading(
                 column,
                 text=column
             )
+
             self.internships_tree.column(
                 column,
                 width=width,
@@ -127,117 +184,37 @@ class StudentScreen:
             expand=True
         )
 
-        buttons = tk.Frame(
-            available_frame,
-            bg="white"
-        )
-        buttons.pack(pady=10)
+    def refresh_data(self):
 
-        tk.Button(
-            buttons,
-            text="Apply for Internship",
-            command=self.apply,
-            bg="#1E3A8A",
-            fg="white",
-            width=22
-        ).pack(side="left", padx=5)
-
-        tk.Button(
-            buttons,
-            text="View Details",
-            command=self.view_details,
-            width=15
-        ).pack(side="left", padx=5)
-
-        tk.Button(
-            buttons,
-            text="Refresh",
-            command=self.refresh_data,
-            width=12
-        ).pack(side="left", padx=5)
-
-        # My Applications
-        applications_frame = tk.LabelFrame(
-            self.root,
-            text="My Applications",
-            font=("Arial", 14, "bold"),
-            bg="white",
-            padx=10,
-            pady=10
+        self.companies = view_companies(
+            self.admin_id
         )
 
-        applications_frame.pack(
-            fill="both",
-            expand=True,
-            padx=25,
-            pady=10
-        )
+        self.internships = {}
 
-        app_columns = (
-            "ID",
-            "Company",
-            "Internship",
-            "Status",
-            "Training Status",
-            "Grade"
-        )
+        for item in self.companies_tree.get_children():
+            self.companies_tree.delete(item)
 
-        self.applications_tree = ttk.Treeview(
-            applications_frame,
-            columns=app_columns,
-            show="headings",
-            height=6
-        )
+        for company in self.companies:
 
-        app_widths = (50, 150, 200, 100, 130, 70)
-
-        for column, width in zip(
-            app_columns, app_widths
-        ):
-            self.applications_tree.heading(
-                column,
-                text=column
+            self.companies_tree.insert(
+                "",
+                "end",
+                values=(
+                    company["company_id"],
+                    company["company_name"],
+                    company["email"] or "-"
+                )
             )
-            self.applications_tree.column(
-                column,
-                width=width,
-                anchor="center"
-            )
-
-        self.applications_tree.pack(
-            fill="both",
-            expand=True
-        )
-
-        self.applications_tree.tag_configure(
-            "Accepted",
-            foreground="#15803D"
-        )
-
-        self.applications_tree.tag_configure(
-            "Rejected",
-            foreground="#B91C1C"
-        )
-
-        self.applications_tree.tag_configure(
-            "Pending",
-            foreground="#B45309"
-        )
-
-    def load_internships(self):
-
-        self.internship_data = {}
 
         for item in self.internships_tree.get_children():
             self.internships_tree.delete(item)
 
-        internships = view_available_internships()
-
-        for internship in internships:
+        for internship in view_internships(self.admin_id):
 
             internship_id = internship["internship_id"]
 
-            self.internship_data[internship_id] = dict(
+            self.internships[internship_id] = dict(
                 internship
             )
 
@@ -254,111 +231,243 @@ class StudentScreen:
                 )
             )
 
-    def load_applications(self):
+    def add_company(self):
 
-        for item in self.applications_tree.get_children():
-            self.applications_tree.delete(item)
+        window = tk.Toplevel(self.root)
+        window.title("Add Company")
+        window.geometry("400x300")
+        window.transient(self.root)
+        window.grab_set()
 
-        applications = view_student_applications(
-            self.student_id
-        )
+        tk.Label(
+            window,
+            text="Company Name"
+        ).pack(pady=10)
 
-        for application in applications:
+        name_entry = tk.Entry(window, width=35)
+        name_entry.pack()
 
-            grade = application["grade"]
+        tk.Label(
+            window,
+            text="Company Email"
+        ).pack(pady=10)
 
-            if grade is None:
-                grade = "-"
+        email_entry = tk.Entry(window, width=35)
+        email_entry.pack()
 
-            self.applications_tree.insert(
-                "",
-                "end",
-                values=(
-                    application["application_id"],
-                    application["company_name"],
-                    application["title"],
-                    application["status"],
-                    application["training_status"],
-                    grade
-                ),
-                tags=(application["status"],)
+        def save():
+
+            success, message = create_company(
+                self.admin_id,
+                name_entry.get(),
+                email_entry.get()
             )
 
-    def get_selected_internship(self):
+            if success:
+                messagebox.showinfo(
+                    "Success", message, parent=window
+                )
+                window.destroy()
+                self.refresh_data()
+
+            else:
+                messagebox.showerror(
+                    "Error", message, parent=window
+                )
+
+        tk.Button(
+            window,
+            text="Save Company",
+            command=save,
+            bg="#1E3A8A",
+            fg="white",
+            width=20
+        ).pack(pady=25)
+
+    def add_internship(self):
+        self.internship_form()
+
+    def edit_selected(self):
 
         selected = self.internships_tree.selection()
 
         if not selected:
             messagebox.showwarning(
                 "Warning",
-                "Please select an internship first."
+                "Please select an internship."
             )
-            return None
+            return
 
         values = self.internships_tree.item(
             selected[0],
             "values"
         )
 
-        return int(values[0])
+        internship_id = int(values[0])
 
-    def view_details(self):
+        self.internship_form(
+            self.internships[internship_id]
+        )
 
-        internship_id = self.get_selected_internship()
+    def internship_form(self, internship=None):
 
-        if internship_id is None:
+        if not self.companies:
+            messagebox.showwarning(
+                "Warning",
+                "Please add a company first."
+            )
             return
 
-        internship = self.internship_data[internship_id]
+        window = tk.Toplevel(self.root)
 
-        description = (
-            internship["description"]
-            or "No description available."
+        window.title(
+            "Edit Internship" if internship
+            else "Add Internship"
         )
 
-        messagebox.showinfo(
-            internship["title"],
-            f"Company: {internship['company_name']}\n\n"
-            f"Description: {description}\n\n"
-            f"Minimum GPA: {internship['min_gpa']}\n"
-            f"Available Seats: {internship['capacity']}\n"
-            f"Start Date: {internship['start_date'] or '-'}"
+        window.geometry("450x650")
+        window.transient(self.root)
+        window.grab_set()
+
+        company_map = {
+            f"{c['company_id']} - {c['company_name']}":
+            c["company_id"]
+            for c in self.companies
+        }
+
+        tk.Label(
+            window,
+            text="Company"
+        ).pack(pady=5)
+
+        company_box = ttk.Combobox(
+            window,
+            values=list(company_map.keys()),
+            state="readonly",
+            width=35
+        )
+        company_box.pack(pady=5)
+        company_box.current(0)
+
+        fields = [
+            ("Internship Title", "title"),
+            ("Minimum GPA", "min_gpa"),
+            ("Available Seats", "capacity"),
+            ("Start Date (YYYY-MM-DD)", "start_date"),
+            ("Description", "description")
+        ]
+
+        entries = {}
+
+        for label, key in fields:
+
+            tk.Label(
+                window,
+                text=label
+            ).pack(pady=5)
+
+            entry = tk.Entry(
+                window,
+                width=38
+            )
+
+            entry.pack(pady=5)
+            entries[key] = entry
+
+            if internship:
+                value = internship.get(key)
+
+                if value is not None:
+                    entry.insert(0, str(value))
+
+        if internship:
+
+            for name, company_id in company_map.items():
+
+                if company_id == internship["company_id"]:
+                    company_box.set(name)
+                    break
+
+        def save():
+
+            company_id = company_map[company_box.get()]
+
+            title = entries["title"].get()
+            min_gpa = entries["min_gpa"].get()
+            capacity = entries["capacity"].get()
+            start_date = entries["start_date"].get()
+            description = entries["description"].get()
+
+            try:
+                date.fromisoformat(start_date)
+
+            except ValueError:
+                messagebox.showerror(
+                    "Error",
+                    "Use date format YYYY-MM-DD.",
+                    parent=window
+                )
+                return
+
+            if internship:
+
+                success, message = edit_internship(
+                    self.admin_id,
+                    internship["internship_id"],
+                    company_id,
+                    title,
+                    min_gpa,
+                    capacity,
+                    start_date,
+                    description
+                )
+
+            else:
+
+                success, message = create_internship(
+                    self.admin_id,
+                    company_id,
+                    title,
+                    min_gpa,
+                    capacity,
+                    start_date,
+                    description
+                )
+
+            if success:
+
+                messagebox.showinfo(
+                    "Success", message, parent=window
+                )
+
+                window.destroy()
+                self.refresh_data()
+
+            else:
+
+                messagebox.showerror(
+                    "Error", message, parent=window
+                )
+
+        tk.Button(
+            window,
+            text="Save Internship",
+            command=save,
+            bg="#1E3A8A",
+            fg="white",
+            width=20
+        ).pack(pady=20)
+
+    def open_applications(self):
+
+        from presentation.applications_screen import (
+            ApplicationsScreen
         )
 
-    def apply(self):
-
-        internship_id = self.get_selected_internship()
-
-        if internship_id is None:
-            return
-
-        confirm = messagebox.askyesno(
-            "Confirm Application",
-            "Do you want to apply for this internship?"
-        )
-
-        if not confirm:
-            return
-
-        success, message = apply_internship(
-            self.student_id,
-            internship_id
-        )
-
-        if success:
-            messagebox.showinfo("Success", message)
-        else:
-            messagebox.showerror("Error", message)
-
-        self.refresh_data()
-
-    def refresh_data(self):
-        self.load_internships()
-        self.load_applications()
+        ApplicationsScreen(self.root, self.user)
 
     def logout(self):
 
         from presentation.login_screen import LoginScreen
 
         LoginScreen(self.root)
-
