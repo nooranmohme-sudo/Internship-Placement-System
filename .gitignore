@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+/student_training.db
+/student_training.db-*
+/Internship-Placement-System-main/

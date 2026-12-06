@@ -1,0 +1,87 @@
+import sqlite3
+import tkinter as tk
+from tkinter import ttk
+
+import student_data
+from tables import make_table
+
+
+class StudentPage:
+    def __init__(self, parent, email, logout):
+        self.email = email
+
+        header = tk.Frame(parent, bg="white")
+        header.pack(fill="x")
+        ttk.Button(header, text="تسجيل الخروج", command=logout).pack(side="left")
+        tk.Label(
+            header, text="صفحة الطالب", bg="white", fg="#18344b",
+            font=("Arial", 20, "bold")
+        ).pack(side="right")
+        tk.Label(parent, text=email, bg="white").pack(anchor="e")
+
+        self.offers = make_table(parent, "فرص التدريب المتاحة", (
+            ("weeks", "المدة بالأسابيع"), ("company", "الشركة"), ("title", "التدريب")
+        ))
+        actions = tk.Frame(parent, bg="white")
+        actions.pack(fill="x", pady=4)
+        ttk.Button(actions, text="قدّم على الفرصة المحددة", command=self.apply).pack(side="right")
+        ttk.Button(actions, text="تحديث", command=self.refresh).pack(side="left")
+        self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
+        self.message.pack(anchor="e")
+        self.applications = make_table(parent, "طلباتي", (
+            ("status", "حالة الطلب"), ("company", "الشركة"), ("title", "التدريب")
+        ))
+        self.last_applications = []
+        self.refresh()
+        self.timer = self.applications.after(3000, self.check_decisions)
+        self.applications.bind("<Destroy>", self.stop_checking)
+
+    def load_applications(self):
+        rows = student_data.student_applications(self.email)
+        if rows != self.last_applications:
+            self.applications.delete(*self.applications.get_children())
+            for title, company, status in rows:
+                self.applications.insert("", "end", values=(status, company, title))
+            self.last_applications = rows
+
+    def check_decisions(self):
+        try:
+            self.load_applications()
+        except sqlite3.Error:
+            # The next automatic check retries if the database is busy.
+            pass
+        self.timer = self.applications.after(3000, self.check_decisions)
+
+    def stop_checking(self, event):
+        self.applications.after_cancel(self.timer)
+
+    def refresh(self, notice=""):
+        try:
+            offers = student_data.available_internships(self.email)
+            self.load_applications()
+        except sqlite3.Error:
+            self.message.config(text="تعذّر تحميل البيانات. اضغط تحديث للمحاولة مرة أخرى.")
+            return
+
+        self.offers.delete(*self.offers.get_children())
+        for internship_id, title, company, weeks in offers:
+            self.offers.insert("", "end", iid=str(internship_id), values=(weeks, company, title))
+
+        if not notice and not offers:
+            notice = "لا توجد فرص أخرى متاحة للتقديم حاليًا."
+        self.message.config(text=notice)
+
+    def apply(self):
+        selected = self.offers.selection()
+        if not selected:
+            self.message.config(text="اختَر فرصة من الجدول الأول.")
+            return
+        try:
+            submitted = student_data.submit_application(self.email, int(selected[0]))
+        except sqlite3.Error:
+            self.message.config(text="تعذّر حفظ الطلب. حاول مرة أخرى.")
+            return
+        if submitted:
+            self.refresh("تم تقديم طلبك. تقدر تتابع حالته في جدول طلباتي.")
+        else:
+            self.refresh("الفرصة لم تعد متاحة للتقديم.")
