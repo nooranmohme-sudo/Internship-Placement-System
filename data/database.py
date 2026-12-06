@@ -27,51 +27,60 @@ def connect_db():
 
 def prepare_database():
     with closing(connect_db()) as db, db:
-        if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+        if db.execute("PRAGMA user_version").fetchone()[0] == 2:
             return
-        # Competing app windows must see either the complete old or complete new schema.
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("PRAGMA table_info(users)").fetchone():
-            db.execute("""
-                CREATE TABLE users (
-                    email TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
-                    role TEXT NOT NULL CHECK (role IN ('student', 'supervisor', 'admin')),
-                    password_hash TEXT
-                )
-            """)
-            db.executemany(
-                "INSERT INTO users (email, role, password_hash) VALUES (?, ?, ?)", DEMO_ACCOUNTS
-            )
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 2:
+            return
+        if version not in (0, 1):
+            raise sqlite3.DatabaseError("Unsupported database version")
+        if version == 0:
+            prepare_users_and_applications(db)
+        prepare_catalog(db)
+        db.execute("PRAGMA user_version = 2")
 
-        if not db.execute("PRAGMA table_info(internships)").fetchone():
-            db.execute("""
-                CREATE TABLE internships (
-                    id INTEGER PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    company TEXT NOT NULL,
-                    weeks INTEGER NOT NULL,
-                    is_open INTEGER NOT NULL DEFAULT 1
-                )
-            """)
-            db.executemany(
-                "INSERT INTO internships (title, company, weeks) VALUES (?, ?, ?)",
-                [
-                    ("تحليل البيانات", "شركة أفق", 6),
-                    ("تطوير تطبيقات بايثون", "شركة نواة", 8),
-                    ("اختبار البرمجيات", "شركة مدار", 4),
-                ],
+
+def prepare_users_and_applications(db):
+    if not db.execute("PRAGMA table_info(users)").fetchone():
+        db.execute("""
+            CREATE TABLE users (
+                email TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+                role TEXT NOT NULL CHECK (role IN ('student', 'supervisor', 'admin')),
+                password_hash TEXT
             )
-        prepare_applications(db)
-        db.execute("PRAGMA user_version = 1")
+        """)
+        db.executemany(
+            "INSERT INTO users (email, role, password_hash) VALUES (?, ?, ?)", DEMO_ACCOUNTS
+        )
+
+    if not db.execute("PRAGMA table_info(internships)").fetchone():
+        db.execute("""
+            CREATE TABLE internships (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                company TEXT NOT NULL,
+                weeks INTEGER NOT NULL,
+                is_open INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        db.executemany(
+            "INSERT INTO internships (title, company, weeks) VALUES (?, ?, ?)",
+            [
+                ("تحليل البيانات", "شركة أفق", 6),
+                ("تطوير تطبيقات بايثون", "شركة نواة", 8),
+                ("اختبار البرمجيات", "شركة مدار", 4),
+            ],
+        )
+    prepare_applications(db)
 
 
 def prepare_applications(db):
     old_columns = [row[1] for row in db.execute("PRAGMA table_info(applications)")]
-    user_links = {
-        row[3] for row in db.execute("PRAGMA foreign_key_list(applications)")
-        if row[2] == "users" and row[4] == "email"
+    links = {
+        (row[3], row[2]) for row in db.execute("PRAGMA foreign_key_list(applications)")
     }
-    if user_links == {"student_email", "supervisor_email"}:
+    if links == {("student_email", "users"), ("supervisor_email", "users"), ("internship_id", "internships")}:
         return
     if old_columns:
         # SQLite requires rebuilding this table to add foreign keys to existing columns.
@@ -107,3 +116,45 @@ def prepare_applications(db):
     columns = ", ".join(["rowid"] + [name for name in fields if name in old_columns])
     db.execute(f"INSERT INTO applications ({columns}) SELECT {columns} FROM previous_applications")
     db.execute("DROP TABLE previous_applications")
+
+
+def prepare_catalog(db):
+    db.execute("ALTER TABLE users ADD COLUMN full_name TEXT")
+    db.execute("ALTER TABLE users ADD COLUMN gpa REAL CHECK (gpa BETWEEN 0 AND 4)")
+    db.execute("""
+        CREATE TABLE companies (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE
+        )
+    """)
+    db.execute("ALTER TABLE internships RENAME TO previous_internships")
+    db.execute("INSERT OR IGNORE INTO companies (name) SELECT company FROM previous_internships ORDER BY id")
+    db.execute("""
+        CREATE TABLE internships (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            company_id INTEGER NOT NULL REFERENCES companies(id),
+            weeks INTEGER NOT NULL CHECK (weeks > 0),
+            is_open INTEGER NOT NULL DEFAULT 1,
+            description TEXT NOT NULL DEFAULT '',
+            min_gpa REAL CHECK (min_gpa BETWEEN 0 AND 4),
+            capacity INTEGER CHECK (capacity >= 0),
+            start_date TEXT
+        )
+    """)
+    db.execute("""
+        INSERT INTO internships (id, title, company_id, weeks, is_open)
+        SELECT i.id, i.title, c.id, i.weeks, i.is_open
+        FROM previous_internships AS i JOIN companies AS c ON c.name = i.company
+    """)
+    # SQLite retargets child keys on rename. Relink the applications before dropping the old parent.
+    prepare_applications(db)
+    db.execute("DROP TABLE previous_internships")
+    db.execute("""
+        CREATE VIEW internship_catalog AS
+        SELECT i.id, i.title, c.name AS company, i.weeks, i.is_open,
+               i.description, i.min_gpa, i.capacity, i.start_date,
+               i.capacity - (SELECT COUNT(*) FROM applications AS a
+                             WHERE a.internship_id = i.id AND a.status = 'مقبول') AS available_seats
+        FROM internships AS i JOIN companies AS c ON c.id = i.company_id
+    """)

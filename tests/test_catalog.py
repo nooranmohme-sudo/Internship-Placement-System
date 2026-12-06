@@ -1,0 +1,73 @@
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from data import catalog, database, placements
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
+        location.start()
+        self.addCleanup(location.stop)
+
+    def test_upgrade_published_users_database(self):
+        with closing(database.connect_db()) as db, db:
+            database.prepare_users_and_applications(db)
+            db.execute("PRAGMA user_version = 1")
+            db.executemany("INSERT INTO internships VALUES (?, ?, ?, ?, ?)",
+                           [(11, "First", "Demo", 7, 0), (12, "Second", "Demo", 2, 1)])
+            db.execute("""INSERT INTO applications VALUES
+                ('student@example.com', 11, 'مقبول', 'supervisor@example.com', 'مكتمل', 0)""")
+            users = db.execute("SELECT email, role, password_hash FROM users ORDER BY email").fetchall()
+            offers = db.execute("SELECT * FROM internships ORDER BY id").fetchall()
+            applications = db.execute("SELECT rowid, * FROM applications").fetchall()
+        database.prepare_database()
+        database.prepare_database()
+        with closing(database.connect_db()) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(db.execute("SELECT email, role, password_hash FROM users ORDER BY email").fetchall(), users)
+            self.assertEqual(db.execute("SELECT id, title, company, weeks, is_open FROM internship_catalog ORDER BY id").fetchall(), offers)
+            self.assertEqual(db.execute("SELECT rowid, * FROM applications").fetchall(), applications)
+            self.assertEqual(db.execute("SELECT COUNT(DISTINCT company_id) FROM internships WHERE id IN (11, 12)").fetchone(), (1,))
+        self.assertEqual(catalog.student_profiles(), [("student@example.com", None, None)])
+
+    def test_eligibility_capacity_and_validation(self):
+        database.prepare_database()
+        email = "student@example.com"
+        other = "second@example.test"
+        with closing(database.connect_db()) as db, db:
+            db.execute("""INSERT INTO users (email, role, password_hash, full_name, gpa)
+                          SELECT ?, role, password_hash, 'Second', 3 FROM users WHERE email = ?""", (other, email))
+        offer = catalog.save_offer("Test", "Demo", 4, "3", "1", "2027-06-01")
+        with self.assertRaises(ValueError):
+            catalog.add_company(" demo ")
+        for fields in ({"weeks": "-1"}, {"capacity": "0.5"}, {"min_gpa": "5"}, {"start_date": "2027-02-30"}):
+            values = dict(title="Invalid", company="Other", weeks=1)
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                catalog.save_offer(**{**values, **fields})
+        with self.assertRaises(ValueError):
+            placements.submit_application(email, offer)
+        catalog.save_student_profile(email, "Student", 0)
+        self.assertEqual(catalog.student_profiles(email)[0][2], 0)
+        with self.assertRaises(ValueError):
+            placements.submit_application(email, offer)
+        with self.assertRaises(ValueError):
+            catalog.save_student_profile(email, "Student", 4.1)
+        catalog.save_student_profile(email, "Student", 3)
+        self.assertTrue(placements.submit_application(email, offer))
+        self.assertFalse(placements.submit_application(email, offer))
+        self.assertTrue(placements.submit_application(other, offer))
+        self.assertTrue(placements.decide_application(email, offer, "مقبول"))
+        with self.assertRaises(ValueError):
+            placements.decide_application(other, offer, "مقبول")
+        self.assertEqual(placements.student_applications(other)[0][2], "قيد المراجعة")
+        with self.assertRaises(ValueError):
+            catalog.save_offer("Test", "Demo", 4, capacity=0, offer_id=offer)
+        row = next(row for row in catalog.list_offers() if row["id"] == offer)
+        self.assertEqual((row["capacity"], row["available_seats"]), (1, 0))

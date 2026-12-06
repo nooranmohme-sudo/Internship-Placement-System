@@ -1,0 +1,173 @@
+import sqlite3
+import tkinter as tk
+from tkinter import ttk
+
+from data import catalog
+from pages.tables import make_table
+
+
+class CatalogTabs:
+    def __init__(self, notebook, message):
+        self.message = message
+        offers = ttk.Frame(notebook, padding=10)
+        companies = ttk.Frame(notebook, padding=10)
+        students = ttk.Frame(notebook, padding=10)
+        notebook.add(offers, text="فرص التدريب")
+        notebook.add(companies, text="الشركات")
+        notebook.add(students, text="بيانات الطلاب")
+
+        form = ttk.Frame(offers)
+        form.pack(fill="x")
+        self.fields = {}
+        labels = (("weeks", "المدة بالأسابيع"), ("company", "اسم الشركة"), ("title", "اسم التدريب"),
+                  ("capacity", "إجمالي المقاعد"), ("min_gpa", "أقل معدل من 4"), ("start_date", "تاريخ البداية YYYY-MM-DD"))
+        for index, (key, label) in enumerate(labels):
+            row, column = divmod(index, 3)
+            form.columnconfigure(column, weight=1)
+            ttk.Label(form, text=label).grid(row=row * 2, column=column, sticky="e", padx=4)
+            if key == "company":
+                entry = ttk.Combobox(form, justify="right")
+            else:
+                entry = ttk.Entry(form, justify="right")
+            entry.grid(row=row * 2 + 1, column=column, sticky="ew", padx=4, pady=(0, 5))
+            self.fields[key] = entry
+        ttk.Label(form, text="وصف التدريب").grid(row=4, column=2, sticky="e", padx=4)
+        self.fields["description"] = ttk.Entry(form, justify="right")
+        self.fields["description"].grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
+        actions = ttk.Frame(offers)
+        actions.pack(fill="x", pady=5)
+        self.save_button = ttk.Button(actions, text="إضافة الفرصة", command=self.save_offer)
+        self.save_button.pack(side="right")
+        ttk.Button(actions, text="فرصة جديدة", command=self.clear_offer).pack(side="right", padx=6)
+        self.offers = make_table(offers, "اختر فرصة لتعديلها", (
+            ("seats", "المقاعد المتاحة"), ("weeks", "الأسابيع"), ("company", "الشركة"), ("title", "التدريب")
+        ))
+        self.offers.bind("<<TreeviewSelect>>", self.load_offer)
+
+        form = ttk.Frame(companies)
+        form.pack(fill="x")
+        ttk.Label(form, text="اسم الشركة").pack(side="right")
+        self.company_name = ttk.Entry(form, justify="right", width=32)
+        self.company_name.pack(side="right", padx=6)
+        ttk.Button(form, text="إضافة شركة", command=self.save_company).pack(side="right")
+        self.companies = make_table(companies, "الشركات المسجلة", (("name", "اسم الشركة"),))
+
+        self.students = make_table(students, "اختر الطالب لتحديث بياناته", (
+            ("gpa", "المعدل من 4"), ("name", "اسم الطالب"), ("email", "البريد الإلكتروني")
+        ))
+        self.students.bind("<<TreeviewSelect>>", self.load_student)
+        form = ttk.Frame(students)
+        form.pack(fill="x", pady=8)
+        ttk.Label(form, text="اسم الطالب").pack(side="right")
+        self.student_name = ttk.Entry(form, justify="right", width=28)
+        self.student_name.pack(side="right", padx=6)
+        ttk.Label(form, text="المعدل من 4").pack(side="right")
+        self.gpa = ttk.Entry(form, width=8)
+        self.gpa.pack(side="right", padx=6)
+        ttk.Button(form, text="حفظ بيانات الطالب", command=self.save_student).pack(side="right")
+        self.offer_rows = {}
+
+    def refresh_tab(self, tab):
+        try:
+            if tab == 1:
+                self.fields["company"].configure(values=catalog.list_companies())
+                self.refresh_offers()
+            elif tab == 2:
+                self.companies.delete(*self.companies.get_children())
+                for name in catalog.list_companies():
+                    self.companies.insert("", "end", values=(name,))
+            elif tab == 3:
+                self.refresh_students()
+        except sqlite3.Error:
+            self.message.config(text="تعذّر تحميل بيانات الشركات والطلاب والفرص.")
+
+    def refresh_offers(self):
+        self.offer_rows = {str(row["id"]): row for row in catalog.list_offers()}
+        for key, row in self.offer_rows.items():
+            seats = row["available_seats"]
+            values = ("—" if seats is None else seats, row["weeks"], row["company"], row["title"])
+            if self.offers.exists(key):
+                self.offers.item(key, values=values)
+            else:
+                self.offers.insert("", "end", iid=key, values=values)
+        for key in self.offers.get_children():
+            if key not in self.offer_rows:
+                self.offers.delete(key)
+
+    def refresh_students(self):
+        rows = catalog.student_profiles()
+        self.students.delete(*self.students.get_children())
+        for email, name, gpa in rows:
+            self.students.insert("", "end", iid=email, values=("" if gpa is None else gpa, name or "", email))
+        self.load_student()
+
+    def clear_offer(self):
+        selected = self.offers.selection()
+        if selected:
+            self.offers.selection_remove(*selected)
+        for entry in self.fields.values():
+            entry.delete(0, tk.END)
+        self.save_button.config(text="إضافة الفرصة")
+
+    def load_offer(self, event=None):
+        selected = self.offers.selection()
+        if not selected:
+            self.clear_offer()
+            return
+        row = self.offer_rows[selected[0]]
+        for key, entry in self.fields.items():
+            entry.delete(0, tk.END)
+            if row[key] is not None:
+                entry.insert(0, row[key])
+        self.save_button.config(text="حفظ تعديل الفرصة")
+
+    def save_offer(self):
+        selected = self.offers.selection()
+        try:
+            catalog.save_offer(**{key: entry.get() for key, entry in self.fields.items()},
+                               offer_id=int(selected[0]) if selected else None)
+        except ValueError as error:
+            self.message.config(text=str(error))
+            return
+        except sqlite3.Error:
+            self.message.config(text="تعذّر حفظ الفرصة.")
+            return
+        self.clear_offer()
+        self.refresh_tab(1)
+        self.message.config(text="تم حفظ فرصة التدريب.")
+
+    def save_company(self):
+        try:
+            catalog.add_company(self.company_name.get())
+        except ValueError as error:
+            self.message.config(text=str(error))
+            return
+        except sqlite3.Error:
+            self.message.config(text="تعذّر حفظ الشركة.")
+            return
+        self.company_name.delete(0, tk.END)
+        self.refresh_tab(2)
+        self.message.config(text="تم تسجيل الشركة.")
+
+    def load_student(self, event=None):
+        selected = self.students.selection()
+        for entry, key in ((self.student_name, "name"), (self.gpa, "gpa")):
+            entry.delete(0, tk.END)
+            if selected:
+                entry.insert(0, self.students.set(selected[0], key))
+
+    def save_student(self):
+        selected = self.students.selection()
+        if not selected:
+            self.message.config(text="اختر الطالب أولًا.")
+            return
+        try:
+            catalog.save_student_profile(selected[0], self.student_name.get(), self.gpa.get())
+        except ValueError as error:
+            self.message.config(text=str(error))
+            return
+        except sqlite3.Error:
+            self.message.config(text="تعذّر حفظ بيانات الطالب.")
+            return
+        self.refresh_tab(3)
+        self.message.config(text="تم حفظ بيانات الطالب.")

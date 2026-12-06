@@ -64,34 +64,81 @@ class CourseWorkflowTest(unittest.TestCase):
         table.selection_set(row)
         self.root.update()
 
+    def select_tab(self, app, title):
+        notebook, = widgets(app.page, ttk.Notebook)
+        tab = next(key for key in notebook.tabs() if notebook.tab(key, "text") == title)
+        notebook.select(tab)
+        self.root.update()
+        return notebook.nametowidget(tab)
+
     def test_application_to_visible_evaluation(self):
         admin = self.login("admin")
-        values = {"اسم التدريب": "Python", "اسم الشركة": "Demo", "المدة بالأسابيع": "6"}
-        for label in widgets(admin.page, ttk.Label):
+        companies = self.select_tab(admin, "الشركات")
+        company_name, = widgets(companies, ttk.Entry)
+        company_name.insert(0, "Demo")
+        click(admin, "إضافة شركة")
+        company_table, = widgets(companies, ttk.Treeview)
+        self.assertIn("Demo", [company_table.set(i, "name") for i in company_table.get_children()])
+
+        profiles = self.select_tab(admin, "بيانات الطلاب")
+        directory, = widgets(profiles, ttk.Treeview)
+        self.select(directory, "student@example.com")
+        name, gpa = widgets(profiles, ttk.Entry)
+        name.insert(0, "نور")
+        gpa.insert(0, "3.25")
+        click(admin, "حفظ بيانات الطالب")
+
+        offer_tab = self.select_tab(admin, "فرص التدريب")
+        companies_input, = widgets(offer_tab, ttk.Combobox)
+        self.assertIn("Demo", companies_input.cget("values"))
+        values = {"اسم التدريب": "Python", "اسم الشركة": "Demo", "المدة بالأسابيع": "6",
+                  "إجمالي المقاعد": "1", "أقل معدل من 4": "3.25", "تاريخ البداية YYYY-MM-DD": "2027-02-01",
+                  "وصف التدريب": "Python basics"}
+        for label in widgets(offer_tab, ttk.Label):
             if label.cget("text") in values:
-                column = label.grid_info()["column"]
-                entry, = label.master.grid_slaves(row=1, column=column)
+                position = label.grid_info()
+                entry, = label.master.grid_slaves(row=position["row"] + 1, column=position["column"])
                 entry.insert(0, values[label.cget("text")])
         click(admin, "إضافة الفرصة")
+        offer_table, = widgets(offer_tab, ttk.Treeview)
+        saved_offer = next(i for i in offer_table.get_children() if offer_table.set(i, "title") == "Python")
+        self.select(offer_table, saved_offer)
+        title_label = next(label for label in widgets(offer_tab, ttk.Label) if label.cget("text") == "اسم التدريب")
+        title, = title_label.master.grid_slaves(row=1, column=title_label.grid_info()["column"])
+        title.insert(tk.END, " 101")
+        click(admin, "حفظ تعديل الفرصة")
 
         student = self.login("student")
+        self.assertTrue(any("نور" in label.cget("text") and "3.25" in label.cget("text")
+                            for label in widgets(student.page, tk.Label)))
         offers, applications = widgets(student.page, ttk.Treeview)
-        offer = next(i for i in offers.get_children() if offers.set(i, "title") == "Python")
+        offer = next(i for i in offers.get_children() if offers.set(i, "title") == "Python 101")
+        self.assertEqual(offers.set(offer, "min_gpa"), "3.25")
+        self.assertEqual(offers.set(offer, "seats"), "1")
         self.select(offers, offer)
+        with patch("pages.student.messagebox.showinfo") as details:
+            click(student, "تفاصيل الفرصة")
+            self.assertIn("2027-02-01", details.call_args.args[1])
+            self.assertIn("Python basics", details.call_args.args[1])
         click(student, "قدّم على الفرصة المحددة")
         application, = applications.get_children()
         self.assertEqual(applications.set(application, "status"), "قيد المراجعة")
         self.assertNotIn(offer, offers.get_children())
 
-        click(admin, "تحديث الطلبات")
-        requests, = widgets(admin.page, ttk.Treeview)
+        request_tab = self.select_tab(admin, "طلبات الطلاب")
+        requests, = widgets(request_tab, ttk.Treeview)
         request, = requests.get_children()
+        self.assertEqual(requests.set(request, "name"), "نور")
+        self.assertEqual(requests.set(request, "gpa"), "3.25")
         self.select(requests, request)
         click(admin, "قبول الطلب")
         click(admin, "تعيين المشرف")
+        self.select_tab(admin, "فرص التدريب")
+        self.assertEqual(offer_table.set(saved_offer, "seats"), "0")
         supervisor = self.login("supervisor")
         roster, = widgets(supervisor.page, ttk.Treeview)
         self.assertEqual(len(roster.get_children()), 1, "Assignment should follow acceptance")
+        self.assertEqual(roster.set(roster.get_children()[0], "name"), "نور")
         self.select(roster, roster.get_children()[0])
         state, = widgets(supervisor.page, ttk.Combobox)
         state.set("مكتمل")

@@ -5,6 +5,7 @@ from tkinter import ttk
 from data import placements
 from data.accounts import supervisor_emails
 from pages.tables import make_table
+from pages.catalog import CatalogTabs
 
 
 class AdminPage:
@@ -18,29 +19,24 @@ class AdminPage:
         ).pack(side="right")
         tk.Label(parent, text=email, bg="white").pack(anchor="e")
 
-        form = ttk.LabelFrame(parent, text="إضافة فرصة تدريب", padding=10)
-        form.pack(fill="x", pady=(10, 0))
-        self.fields = {}
-        for column, (key, label) in enumerate((
-            ("weeks", "المدة بالأسابيع"), ("company", "اسم الشركة"), ("title", "اسم التدريب")
-        )):
-            form.columnconfigure(column, weight=1)
-            ttk.Label(form, text=label).grid(row=0, column=column, sticky="e", padx=4)
-            entry = ttk.Entry(form, width=14, justify="right")
-            entry.grid(row=1, column=column, sticky="ew", padx=4, pady=4)
-            self.fields[key] = entry
-        ttk.Button(form, text="إضافة الفرصة", command=self.add_offer).grid(
-            row=2, column=2, sticky="e", padx=4
-        )
+        self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
+        self.message.pack(side="bottom", anchor="e", pady=4)
+        notebook = ttk.Notebook(parent)
+        notebook.pack(fill="both", expand=True)
+        parent = ttk.Frame(notebook, padding=8)
+        notebook.add(parent, text="طلبات الطلاب")
+        self.catalog = CatalogTabs(notebook, self.message)
 
         self.requests = make_table(parent, "طلبات الطلاب", (
             ("internship_id", "رقم الفرصة"), ("status", "الحالة"), ("company", "الشركة"),
-            ("title", "التدريب"), ("email", "بريد الطالب"), ("supervisor", "المشرف المعيّن")
+            ("title", "التدريب"), ("email", "بريد الطالب"), ("supervisor", "المشرف المعيّن"),
+            ("name", "اسم الطالب"), ("gpa", "المعدل")
         ))
         self.requests.column("internship_id", width=70, stretch=False)
         self.requests.column("email", width=195)
         self.requests.column("supervisor", width=195)
         self.requests.column("status", width=85)
+        self.requests.column("gpa", width=60)
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=(8, 0))
         ttk.Button(actions, text="قبول الطلب", command=lambda: self.decide("مقبول")).pack(side="right")
@@ -55,24 +51,16 @@ class AdminPage:
         if len(supervisors) == 1:
             self.supervisor.current(0)
         ttk.Button(assignment, text="تعيين المشرف", command=self.assign).pack(side="right")
-        self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
-        self.message.pack(anchor="e", pady=4)
         self.refresh()
+        notebook.bind("<<NotebookTabChanged>>", self.change_tab)
 
-    def add_offer(self):
-        try:
-            placements.add_internship(
-                self.fields["title"].get(), self.fields["company"].get(), self.fields["weeks"].get()
-            )
-        except ValueError as error:
-            self.message.config(text=str(error))
-            return
-        except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ الفرصة. حاول مرة أخرى.")
-            return
-        for entry in self.fields.values():
-            entry.delete(0, tk.END)
-        self.message.config(text="تمت إضافة الفرصة وأصبحت متاحة للطلاب.")
+    def change_tab(self, event):
+        tab = event.widget.index("current")
+        if tab == 0:
+            self.refresh()
+        else:
+            self.message.config(text="")
+            self.catalog.refresh_tab(tab)
 
     def refresh(self, notice=""):
         try:
@@ -83,8 +71,7 @@ class AdminPage:
         selected = self.requests.selection()
         self.requests.delete(*self.requests.get_children())
         for row in rows:
-            internship_id, _, _, _, email, _ = row
-            request_id = f"{internship_id}:{email}"
+            request_id = f"{row[0]}:{row[4]}"
             self.requests.insert("", "end", iid=request_id, values=row)
         if selected and self.requests.exists(selected[0]):
             self.requests.selection_set(selected[0])
@@ -102,6 +89,9 @@ class AdminPage:
         internship_id = self.requests.set(selected[0], "internship_id")
         try:
             saved = placements.decide_application(email, internship_id, decision)
+        except ValueError as error:
+            self.refresh(str(error))
+            return
         except sqlite3.Error:
             self.message.config(text="تعذّر حفظ القرار. حاول مرة أخرى.")
             return

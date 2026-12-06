@@ -1,69 +1,61 @@
 from contextlib import closing
 
+from data import catalog
 from data.database import connect_db, prepare_database
 
 TRAINING_STATES = ("لم يبدأ", "قيد التدريب", "مكتمل")
 
 
 def available_internships(email):
-    with closing(connect_db()) as db:
-        return db.execute("""
-            SELECT id, title, company, weeks FROM internships
-            WHERE is_open = 1 AND id NOT IN (
-                SELECT internship_id FROM applications WHERE student_email = ?
-            )
-            ORDER BY id
-        """, (email,)).fetchall()
+    return [(r["id"], r["title"], r["company"], r["weeks"]) for r in catalog.list_offers(email)]
 
 
 def submit_application(email, internship_id):
     with closing(connect_db()) as db, db:
-        result = db.execute("""
-            INSERT INTO applications (student_email, internship_id)
-            SELECT u.email, i.id FROM internships AS i JOIN users AS u ON u.email = ?
+        db.execute("BEGIN IMMEDIATE")
+        eligibility = db.execute("""
+            SELECT u.email, u.gpa, i.min_gpa FROM internship_catalog AS i JOIN users AS u ON u.email = ?
             WHERE i.id = ? AND i.is_open = 1 AND u.role = 'student'
               AND u.password_hash IS NOT NULL
+              AND (i.available_seats IS NULL OR i.available_seats > 0)
+        """, (email, internship_id)).fetchone()
+        if eligibility is None:
+            return False
+        student, gpa, minimum = eligibility
+        if minimum is not None:
+            if gpa is None:
+                raise ValueError("اطلب من الأدمن تسجيل معدلك قبل التقديم على هذه الفرصة.")
+            if gpa < minimum:
+                raise ValueError("معدلك أقل من الحد المطلوب لهذه الفرصة.")
+        result = db.execute("""
+            INSERT INTO applications (student_email, internship_id) VALUES (?, ?)
             ON CONFLICT(student_email, internship_id) DO NOTHING
-        """, (email, internship_id))
+        """, (student, internship_id))
         return result.rowcount == 1
 
 
 def student_applications(email):
     with closing(connect_db()) as db:
         return db.execute("""
-            SELECT internships.title, internships.company, applications.status,
+            SELECT i.title, i.company, applications.status,
                    applications.training_status, applications.grade
-            FROM applications JOIN internships ON internships.id = applications.internship_id
+            FROM applications JOIN internship_catalog AS i ON i.id = applications.internship_id
             WHERE applications.student_email = ?
             ORDER BY applications.rowid DESC
         """, (email,)).fetchall()
 
 
 def add_internship(title, company, weeks):
-    title = title.strip()
-    company = company.strip()
-    if not title or not company:
-        raise ValueError("اكتب اسم التدريب واسم الشركة.")
-    try:
-        weeks = int(str(weeks).strip())
-    except ValueError:
-        raise ValueError("اكتب مدة التدريب كعدد صحيح من الأسابيع.")
-    if not 1 <= weeks <= 2**63 - 1:
-        raise ValueError("اكتب عدد أسابيع موجبًا يمكن حفظه.")
-
-    with closing(connect_db()) as db, db:
-        db.execute(
-            "INSERT INTO internships (title, company, weeks) VALUES (?, ?, ?)",
-            (title, company, weeks),
-        )
+    return catalog.save_offer(title, company, weeks)
 
 
 def all_applications():
     with closing(connect_db()) as db:
         return db.execute("""
             SELECT a.internship_id, a.status, i.company, i.title, a.student_email,
-                   COALESCE(a.supervisor_email, '—')
-            FROM applications AS a JOIN internships AS i ON i.id = a.internship_id
+                   COALESCE(a.supervisor_email, '—'), COALESCE(u.full_name, '—'), COALESCE(u.gpa, '—')
+            FROM applications AS a JOIN internship_catalog AS i ON i.id = a.internship_id
+            JOIN users AS u ON u.email = a.student_email
             ORDER BY a.rowid DESC
         """).fetchall()
 
@@ -72,6 +64,11 @@ def decide_application(email, internship_id, decision):
     if decision not in ("مقبول", "مرفوض"):
         raise ValueError("اختر القبول أو الرفض.")
     with closing(connect_db()) as db, db:
+        if decision == "مقبول":
+            db.execute("BEGIN IMMEDIATE")
+            offer = db.execute("SELECT available_seats FROM internship_catalog WHERE id = ?", (internship_id,)).fetchone()
+            if offer and offer[0] is not None and offer[0] <= 0:
+                raise ValueError("اكتملت مقاعد هذه الفرصة.")
         result = db.execute("""
             UPDATE applications SET status = ?
             WHERE student_email = ? AND internship_id = ? AND status = 'قيد المراجعة'
@@ -98,8 +95,10 @@ def assign_supervisor(student_email, internship_id, supervisor_email):
 def assigned_students(supervisor_email):
     with closing(connect_db()) as db:
         return db.execute("""
-            SELECT a.internship_id, a.grade, a.training_status, i.company, i.title, a.student_email
-            FROM applications AS a JOIN internships AS i ON i.id = a.internship_id
+            SELECT a.internship_id, a.grade, a.training_status, i.company, i.title, a.student_email,
+                   COALESCE(u.full_name, '—')
+            FROM applications AS a JOIN internship_catalog AS i ON i.id = a.internship_id
+            JOIN users AS u ON u.email = a.student_email
             WHERE a.supervisor_email = ? AND a.status = 'مقبول'
             ORDER BY a.student_email, a.internship_id
         """, (supervisor_email,)).fetchall()

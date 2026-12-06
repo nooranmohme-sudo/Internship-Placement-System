@@ -21,7 +21,7 @@ class SupervisorPage:
         self.students = make_table(parent, "الطلاب المعيّنون لي", (
             ("internship_id", "رقم الفرصة"), ("grade", "الدرجة من 100"),
             ("training", "حالة التدريب"), ("company", "الشركة"),
-            ("title", "التدريب"), ("email", "بريد الطالب")
+            ("title", "التدريب"), ("email", "بريد الطالب"), ("name", "اسم الطالب")
         ))
         self.students.column("internship_id", width=70, stretch=False)
         self.students.column("grade", width=95)
@@ -51,9 +51,9 @@ class SupervisorPage:
             self.message.config(text="تعذّر تحميل الطلاب. حاول التحديث مرة أخرى.")
             return
         self.students.delete(*self.students.get_children())
-        for internship_id, grade, training, company, title, email in rows:
+        for internship_id, grade, training, company, title, email, name in rows:
             self.students.insert("", "end", values=(
-                internship_id, "" if grade is None else grade, training, company, title, email
+                internship_id, "" if grade is None else grade, training, company, title, email, name
             ))
         self.load_selection()
         if not rows and not notice:

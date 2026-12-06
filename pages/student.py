@@ -1,8 +1,8 @@
 import sqlite3
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from data import placements
+from data import catalog, placements
 from pages.tables import make_table
 
 
@@ -17,14 +17,20 @@ class StudentPage:
             header, text="صفحة الطالب", bg="white", fg="#18344b",
             font=("Arial", 20, "bold")
         ).pack(side="right")
-        tk.Label(parent, text=email, bg="white").pack(anchor="e")
+        self.profile = tk.Label(parent, text=email, bg="white")
+        self.profile.pack(anchor="e")
 
         self.offers = make_table(parent, "فرص التدريب المتاحة", (
-            ("weeks", "المدة بالأسابيع"), ("company", "الشركة"), ("title", "التدريب")
+            ("seats", "المقاعد المتاحة"), ("min_gpa", "أقل معدل"), ("weeks", "الأسابيع"),
+            ("company", "الشركة"), ("title", "التدريب")
         ))
+        self.offers.column("seats", width=95)
+        self.offers.column("min_gpa", width=85)
+        self.offers.column("weeks", width=75)
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=4)
         ttk.Button(actions, text="قدّم على الفرصة المحددة", command=self.apply).pack(side="right")
+        ttk.Button(actions, text="تفاصيل الفرصة", command=self.details).pack(side="right", padx=6)
         ttk.Button(actions, text="تحديث", command=self.refresh).pack(side="left")
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(anchor="e")
@@ -64,19 +70,38 @@ class StudentPage:
 
     def refresh(self, notice=""):
         try:
-            offers = placements.available_internships(self.email)
+            offers = catalog.list_offers(self.email)
+            profiles = catalog.student_profiles(self.email)
             self.load_applications()
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل البيانات. اضغط تحديث للمحاولة مرة أخرى.")
             return
 
+        if profiles:
+            email, name, gpa = profiles[0]
+            self.profile.config(text=f"{name or 'الاسم غير مسجّل'}  |  {email}  |  المعدل: {gpa if gpa is not None else 'غير مسجّل'}")
         self.offers.delete(*self.offers.get_children())
-        for internship_id, title, company, weeks in offers:
-            self.offers.insert("", "end", iid=str(internship_id), values=(weeks, company, title))
+        self.offer_rows = {str(row["id"]): row for row in offers}
+        for key, row in self.offer_rows.items():
+            self.offers.insert("", "end", iid=key, values=(
+                "—" if row["available_seats"] is None else row["available_seats"],
+                "—" if row["min_gpa"] is None else row["min_gpa"], row["weeks"], row["company"], row["title"]
+            ))
 
         if not notice and not offers:
             notice = "لا توجد فرص أخرى متاحة للتقديم حاليًا."
         self.message.config(text=notice)
+
+    def details(self):
+        selected = self.offers.selection()
+        if not selected:
+            self.message.config(text="اختَر فرصة من الجدول الأول.")
+            return
+        row = self.offer_rows[selected[0]]
+        messagebox.showinfo(row["title"], "\n".join((
+            row["company"], row["description"] or "لم يُسجّل وصف للتدريب.",
+            "تاريخ البداية: " + (row["start_date"] or "غير محدد")
+        )), parent=self.offers.winfo_toplevel())
 
     def apply(self):
         selected = self.offers.selection()
@@ -85,6 +110,9 @@ class StudentPage:
             return
         try:
             submitted = placements.submit_application(self.email, int(selected[0]))
+        except ValueError as error:
+            self.refresh(str(error))
+            return
         except sqlite3.Error:
             self.message.config(text="تعذّر حفظ الطلب. حاول مرة أخرى.")
             return
