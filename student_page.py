@@ -29,8 +29,12 @@ class StudentPage:
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(anchor="e")
         self.applications = make_table(parent, "طلباتي", (
+            ("grade", "الدرجة من 100"), ("training", "حالة التدريب"),
             ("status", "حالة الطلب"), ("company", "الشركة"), ("title", "التدريب")
         ))
+        self.applications.column("grade", width=90)
+        self.applications.column("status", width=95)
+        self.applications.column("training", width=105)
         self.last_applications = []
         self.refresh()
         self.timer = self.applications.after(3000, self.check_decisions)
@@ -40,8 +44,11 @@ class StudentPage:
         rows = student_data.student_applications(self.email)
         if rows != self.last_applications:
             self.applications.delete(*self.applications.get_children())
-            for title, company, status in rows:
-                self.applications.insert("", "end", values=(status, company, title))
+            for title, company, status, training, grade in rows:
+                self.applications.insert("", "end", values=(
+                    "—" if grade is None else grade, training if status == "مقبول" else "—",
+                    status, company, title
+                ))
             self.last_applications = rows
 
     def check_decisions(self):

@@ -12,3 +12,7 @@ def get_login_role(email, password):
     if user and user["password"] == password:
         return user["role"]
     return None
+
+
+def supervisor_emails():
+    return [email for email, user in DEMO_USERS.items() if user["role"] == "supervisor"]

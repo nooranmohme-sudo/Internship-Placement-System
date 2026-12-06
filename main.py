@@ -5,6 +5,7 @@ from admin_page import AdminPage
 from demo_accounts import get_login_role
 from student_data import prepare_database
 from student_page import StudentPage
+from supervisor_page import SupervisorPage
 
 
 ROLE_TITLES = {
@@ -72,34 +73,25 @@ class PlacementApp:
         self.show_role_page(role, email)
 
     def show_role_page(self, role, email):
-        if role in ("student", "admin"):
-            try:
-                prepare_database()
-            except sqlite3.Error:
-                self.error.config(text="تعذّر فتح قاعدة بيانات التدريب. حاول مرة أخرى.")
-                return
+        try:
+            prepare_database()
+        except sqlite3.Error:
+            self.error.config(text="تعذّر فتح قاعدة بيانات التدريب. حاول مرة أخرى.")
+            return
 
         self.clear_page()
         title = ROLE_TITLES[role]
         self.root.title(title + " | نظام التدريب")
-        if role in ("student", "admin"):
-            self.page.pack_configure(fill="both")
-            if role == "admin":
-                self.root.geometry("820x510")
-                AdminPage(self.page, email, self.show_login)
-            else:
-                self.root.geometry("660x510")
-                StudentPage(self.page, email, self.show_login)
-            return
-
-        tk.Label(
-            self.page, text=title, bg="white", fg="#18344b",
-            font=("Arial", 22, "bold")
-        ).pack(pady=(0, 12))
-        tk.Label(self.page, text=email, bg="white").pack()
-        tk.Button(
-            self.page, text="تسجيل الخروج", command=self.show_login
-        ).pack(pady=(18, 0))
+        self.page.pack_configure(fill="both")
+        if role == "admin":
+            self.root.geometry("960x550")
+            AdminPage(self.page, email, self.show_login)
+        elif role == "student":
+            self.root.geometry("740x510")
+            StudentPage(self.page, email, self.show_login)
+        elif role == "supervisor":
+            self.root.geometry("880x435")
+            SupervisorPage(self.page, email, self.show_login)
 
 
 if __name__ == "__main__":

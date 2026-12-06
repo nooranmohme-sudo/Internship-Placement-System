@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import student_data
+from demo_accounts import supervisor_emails
 from tables import make_table
 
 
@@ -34,15 +35,26 @@ class AdminPage:
 
         self.requests = make_table(parent, "طلبات الطلاب", (
             ("internship_id", "رقم الفرصة"), ("status", "الحالة"), ("company", "الشركة"),
-            ("title", "التدريب"), ("email", "بريد الطالب")
+            ("title", "التدريب"), ("email", "بريد الطالب"), ("supervisor", "المشرف المعيّن")
         ))
         self.requests.column("internship_id", width=70, stretch=False)
         self.requests.column("email", width=195)
+        self.requests.column("supervisor", width=195)
+        self.requests.column("status", width=85)
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=(8, 0))
         ttk.Button(actions, text="قبول الطلب", command=lambda: self.decide("مقبول")).pack(side="right")
         ttk.Button(actions, text="رفض الطلب", command=lambda: self.decide("مرفوض")).pack(side="right", padx=6)
         ttk.Button(actions, text="تحديث الطلبات", command=self.refresh).pack(side="left")
+        assignment = tk.Frame(parent, bg="white")
+        assignment.pack(fill="x", pady=(8, 0))
+        ttk.Label(assignment, text="مشرف الطلب المقبول").pack(side="right")
+        supervisors = supervisor_emails()
+        self.supervisor = ttk.Combobox(assignment, values=supervisors, state="readonly", width=28)
+        self.supervisor.pack(side="right", padx=6)
+        if len(supervisors) == 1:
+            self.supervisor.current(0)
+        ttk.Button(assignment, text="تعيين المشرف", command=self.assign).pack(side="right")
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(anchor="e", pady=4)
         self.refresh()
@@ -91,3 +103,23 @@ class AdminPage:
             self.refresh("تم حفظ القرار. حالة الطلب الآن " + decision + ".")
         else:
             self.refresh("هذا الطلب لم يعد قيد المراجعة.")
+
+    def assign(self):
+        selected = self.requests.selection()
+        if not selected:
+            self.message.config(text="اختَر طلبًا مقبولًا من الجدول.")
+            return
+        email = self.requests.set(selected[0], "email")
+        internship_id = self.requests.set(selected[0], "internship_id")
+        try:
+            assigned = student_data.assign_supervisor(email, internship_id, self.supervisor.get())
+        except ValueError as error:
+            self.message.config(text=str(error))
+            return
+        except sqlite3.Error:
+            self.message.config(text="تعذّر حفظ تعيين المشرف. حاول مرة أخرى.")
+            return
+        if assigned:
+            self.refresh("تم تعيين المشرف للطلب.")
+        else:
+            self.refresh("يمكن تعيين مشرف للطلب المقبول فقط.")
