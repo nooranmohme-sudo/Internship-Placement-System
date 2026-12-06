@@ -1,18 +1,39 @@
-"""Sample users for the first login screen."""
+import hashlib
+import hmac
+from contextlib import closing
 
-DEMO_USERS = {
-    "student@example.com": {"password": "StudentDemo1", "role": "student"},
-    "supervisor@example.com": {"password": "SupervisorDemo1", "role": "supervisor"},
-    "admin@example.com": {"password": "AdminDemo1", "role": "admin"},
-}
+from data.database import connect_db, prepare_database
 
 
 def get_login_role(email, password):
-    user = DEMO_USERS.get(email.strip().lower())
-    if user and user["password"] == password:
-        return user["role"]
+    prepare_database()
+    with closing(connect_db()) as db:
+        user = db.execute(
+            "SELECT role, password_hash FROM users WHERE email = ?", (email.strip().lower(),)
+        ).fetchone()
+    if user is None or not user[1]:
+        return None
+
+    role, stored = user
+    try:
+        algorithm, iterations, salt, digest = stored.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return None
+        computed = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt), int(iterations)
+        )
+        expected = bytes.fromhex(digest)
+    except (ValueError, OverflowError):
+        return None
+    if hmac.compare_digest(computed, expected):
+        return role
     return None
 
 
 def supervisor_emails():
-    return [email for email, user in DEMO_USERS.items() if user["role"] == "supervisor"]
+    with closing(connect_db()) as db:
+        rows = db.execute("""
+            SELECT email FROM users
+            WHERE role = 'supervisor' AND password_hash IS NOT NULL ORDER BY email
+        """)
+        return [email for (email,) in rows]

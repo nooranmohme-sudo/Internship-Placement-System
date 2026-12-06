@@ -5,9 +5,11 @@ from pathlib import Path
 from tkinter import ttk
 from unittest.mock import patch
 
-from data import placements
-from data.accounts import DEMO_USERS
+from data import database, placements
 from main import PlacementApp
+
+
+TEST_PASSWORDS = {"student": "StudentDemo1", "supervisor": "SupervisorDemo1", "admin": "AdminDemo1"}
 
 
 def widgets(parent, kind):
@@ -31,9 +33,9 @@ class CourseWorkflowTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        database = patch.object(placements, "DATABASE", Path(temp.name) / "training.db")
-        database.start()
-        self.addCleanup(database.stop)
+        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
+        location.start()
+        self.addCleanup(location.stop)
         try:
             self.root = tk.Tk()
         except tk.TclError as error:
@@ -52,8 +54,10 @@ class CourseWorkflowTest(unittest.TestCase):
         app = PlacementApp(window)
         email = role + "@example.com"
         app.email.insert(0, email)
-        app.password.insert(0, DEMO_USERS[email]["password"])
+        app.password.insert(0, TEST_PASSWORDS[role])
         click(app, "دخول")
+        titles = {"student": "صفحة الطالب", "supervisor": "صفحة المشرف", "admin": "صفحة المسؤول"}
+        self.assertEqual(window.title(), titles[role] + " | نظام التدريب")
         return app
 
     def select(self, table, row):

@@ -2,7 +2,6 @@ import sqlite3
 import tkinter as tk
 
 from data.accounts import get_login_role
-from data.placements import prepare_database
 from pages.admin import AdminPage
 from pages.student import StudentPage
 from pages.supervisor import SupervisorPage
@@ -64,7 +63,11 @@ class PlacementApp:
             self.error.config(text="اكتب البريد الإلكتروني وكلمة المرور.")
             return
 
-        role = get_login_role(email, password)
+        try:
+            role = get_login_role(email, password)
+        except sqlite3.Error:
+            self.error.config(text="تعذّر فتح قاعدة بيانات التدريب. حاول مرة أخرى.")
+            return
         if role is None:
             self.error.config(text="البريد الإلكتروني أو كلمة المرور غير صحيحة.")
             self.password.focus_set()
@@ -73,12 +76,6 @@ class PlacementApp:
         self.show_role_page(role, email)
 
     def show_role_page(self, role, email):
-        try:
-            prepare_database()
-        except sqlite3.Error:
-            self.error.config(text="تعذّر فتح قاعدة بيانات التدريب. حاول مرة أخرى.")
-            return
-
         self.clear_page()
         title = ROLE_TITLES[role]
         self.root.title(title + " | نظام التدريب")
