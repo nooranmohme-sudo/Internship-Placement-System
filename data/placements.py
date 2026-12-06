@@ -2,9 +2,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from demo_accounts import supervisor_emails
+from data.accounts import supervisor_emails
 
-DATABASE = Path(__file__).with_name("student_training.db")
+DATABASE = Path(__file__).resolve().parent.parent / "student_training.db"
 TRAINING_STATES = ("لم يبدأ", "قيد التدريب", "مكتمل")
 
 

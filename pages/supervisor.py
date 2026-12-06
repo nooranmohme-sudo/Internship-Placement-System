@@ -2,8 +2,8 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
-import student_data
-from tables import make_table
+from data import placements
+from pages.tables import make_table
 
 
 class SupervisorPage:
@@ -32,7 +32,7 @@ class SupervisorPage:
         form = ttk.LabelFrame(parent, text="تقييم التدريب المحدد", padding=10)
         form.pack(fill="x", pady=(10, 0))
         ttk.Label(form, text="حالة التدريب").pack(side="right")
-        self.training = ttk.Combobox(form, state="readonly", values=student_data.TRAINING_STATES, width=12)
+        self.training = ttk.Combobox(form, state="readonly", values=placements.TRAINING_STATES, width=12)
         self.training.pack(side="right", padx=6)
         ttk.Label(form, text="الدرجة من 100").pack(side="right")
         self.grade = ttk.Entry(form, width=8, justify="right")
@@ -46,7 +46,7 @@ class SupervisorPage:
 
     def refresh(self, notice=""):
         try:
-            rows = student_data.assigned_students(self.email)
+            rows = placements.assigned_students(self.email)
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل الطلاب. حاول التحديث مرة أخرى.")
             return
@@ -81,7 +81,7 @@ class SupervisorPage:
             self.students.set(selected[0], "grade") or None,
         )
         try:
-            saved = student_data.save_evaluation(
+            saved = placements.save_evaluation(
                 self.email, student, internship_id, self.training.get(), self.grade.get(),
                 previous_evaluation
             )

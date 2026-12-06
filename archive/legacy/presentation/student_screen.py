@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from business_logic.services import (
+from ..business_logic.services import (
     view_available_internships,
     view_student_applications,
     apply_internship
@@ -358,7 +358,7 @@ class StudentScreen:
 
     def logout(self):
 
-        from presentation.login_screen import LoginScreen
+        from .login_screen import LoginScreen
 
         LoginScreen(self.root)
 

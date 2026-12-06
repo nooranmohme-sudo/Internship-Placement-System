@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from business_logic.services import (
+from ..business_logic.services import (
     view_all_applications,
     view_supervisors,
     accept_application,
@@ -497,7 +497,7 @@ class ApplicationsScreen:
 
     def go_back(self):
 
-        from presentation.admin_screen import (
+        from .admin_screen import (
             AdminScreen
         )
 

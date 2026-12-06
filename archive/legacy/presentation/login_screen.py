@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import messagebox
 
-from business_logic.services import (
+from ..business_logic.services import (
     login_user,
     register_student
 )
@@ -121,19 +121,19 @@ class LoginScreen:
 
         if role == "Student":
 
-            from presentation.student_screen import StudentScreen
+            from .student_screen import StudentScreen
 
             StudentScreen(self.root, user)
 
         elif role == "Admin":
 
-            from presentation.admin_screen import AdminScreen
+            from .admin_screen import AdminScreen
 
             AdminScreen(self.root, user)
 
         elif role == "Supervisor":
 
-            from presentation.supervisor_screen import SupervisorScreen
+            from .supervisor_screen import SupervisorScreen
 
             SupervisorScreen(self.root, user)
 

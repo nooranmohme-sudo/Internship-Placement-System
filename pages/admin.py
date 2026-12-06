@@ -2,9 +2,9 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
-import student_data
-from demo_accounts import supervisor_emails
-from tables import make_table
+from data import placements
+from data.accounts import supervisor_emails
+from pages.tables import make_table
 
 
 class AdminPage:
@@ -61,7 +61,7 @@ class AdminPage:
 
     def add_offer(self):
         try:
-            student_data.add_internship(
+            placements.add_internship(
                 self.fields["title"].get(), self.fields["company"].get(), self.fields["weeks"].get()
             )
         except ValueError as error:
@@ -76,7 +76,7 @@ class AdminPage:
 
     def refresh(self, notice=""):
         try:
-            rows = student_data.all_applications()
+            rows = placements.all_applications()
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل الطلبات. حاول التحديث مرة أخرى.")
             return
@@ -101,7 +101,7 @@ class AdminPage:
         email = self.requests.set(selected[0], "email")
         internship_id = self.requests.set(selected[0], "internship_id")
         try:
-            saved = student_data.decide_application(email, internship_id, decision)
+            saved = placements.decide_application(email, internship_id, decision)
         except sqlite3.Error:
             self.message.config(text="تعذّر حفظ القرار. حاول مرة أخرى.")
             return
@@ -118,7 +118,7 @@ class AdminPage:
         email = self.requests.set(selected[0], "email")
         internship_id = self.requests.set(selected[0], "internship_id")
         try:
-            assigned = student_data.assign_supervisor(email, internship_id, self.supervisor.get())
+            assigned = placements.assign_supervisor(email, internship_id, self.supervisor.get())
         except ValueError as error:
             self.message.config(text=str(error))
             return

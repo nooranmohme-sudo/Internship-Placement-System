@@ -5,8 +5,8 @@ from pathlib import Path
 from tkinter import ttk
 from unittest.mock import patch
 
-import student_data
-from demo_accounts import DEMO_USERS
+from data import placements
+from data.accounts import DEMO_USERS
 from main import PlacementApp
 
 
@@ -31,7 +31,7 @@ class CourseWorkflowTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        database = patch.object(student_data, "DATABASE", Path(temp.name) / "training.db")
+        database = patch.object(placements, "DATABASE", Path(temp.name) / "training.db")
         database.start()
         self.addCleanup(database.stop)
         try:
@@ -108,13 +108,13 @@ class CourseWorkflowTest(unittest.TestCase):
         self.assertEqual(self.callback_errors, [])
 
     def test_stale_status_edit_keeps_new_grade(self):
-        student_data.prepare_database()
+        placements.prepare_database()
         student = "student@example.com"
         supervisor = "supervisor@example.com"
-        offer = student_data.available_internships(student)[0][0]
-        student_data.submit_application(student, offer)
-        student_data.decide_application(student, offer, "مقبول")
-        student_data.assign_supervisor(student, offer, supervisor)
+        offer = placements.available_internships(student)[0][0]
+        placements.submit_application(student, offer)
+        placements.decide_application(student, offer, "مقبول")
+        placements.assign_supervisor(student, offer, supervisor)
         first = self.login("supervisor")
         second = self.login("supervisor")
         for app in (first, second):
@@ -127,7 +127,7 @@ class CourseWorkflowTest(unittest.TestCase):
         state, = widgets(second.page, ttk.Combobox)
         state.set("قيد التدريب")
         click(second, "حفظ التقييم")
-        row, = student_data.student_applications(student)
+        row, = placements.student_applications(student)
         self.assertEqual(row[4], 0.0, "A stale form must not erase a saved grade")
         self.assertEqual(row[3], "لم يبدأ")
         # After reloading, the same supervisor can change the status and keep the zero.
@@ -135,6 +135,6 @@ class CourseWorkflowTest(unittest.TestCase):
         self.select(table, table.get_children()[0])
         state.set("قيد التدريب")
         click(second, "حفظ التقييم")
-        row, = student_data.student_applications(student)
+        row, = placements.student_applications(student)
         self.assertEqual(row[3:], ("قيد التدريب", 0.0))
         self.assertEqual(self.callback_errors, [])

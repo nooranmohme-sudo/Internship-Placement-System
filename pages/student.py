@@ -2,8 +2,8 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
-import student_data
-from tables import make_table
+from data import placements
+from pages.tables import make_table
 
 
 class StudentPage:
@@ -41,7 +41,7 @@ class StudentPage:
         self.applications.bind("<Destroy>", self.stop_checking)
 
     def load_applications(self):
-        rows = student_data.student_applications(self.email)
+        rows = placements.student_applications(self.email)
         if rows != self.last_applications:
             self.applications.delete(*self.applications.get_children())
             for title, company, status, training, grade in rows:
@@ -64,7 +64,7 @@ class StudentPage:
 
     def refresh(self, notice=""):
         try:
-            offers = student_data.available_internships(self.email)
+            offers = placements.available_internships(self.email)
             self.load_applications()
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل البيانات. اضغط تحديث للمحاولة مرة أخرى.")
@@ -84,7 +84,7 @@ class StudentPage:
             self.message.config(text="اختَر فرصة من الجدول الأول.")
             return
         try:
-            submitted = student_data.submit_application(self.email, int(selected[0]))
+            submitted = placements.submit_application(self.email, int(selected[0]))
         except sqlite3.Error:
             self.message.config(text="تعذّر حفظ الطلب. حاول مرة أخرى.")
             return

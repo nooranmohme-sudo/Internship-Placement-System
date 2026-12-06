@@ -2,7 +2,8 @@
 import sqlite3
 from pathlib import Path
 
-DB_NAME = Path(__file__).resolve().parent.parent / "internship.db"
+# Older installations stored this database beside the project entry point.
+DB_NAME = Path(__file__).resolve().parents[3] / "internship.db"
 
 
 def connect_db():

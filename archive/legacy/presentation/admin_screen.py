@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import date
 
-from business_logic.services import (
+from ..business_logic.services import (
     create_company,
     create_internship,
     view_companies,
@@ -460,7 +460,7 @@ class AdminScreen:
 
     def open_applications(self):
 
-        from presentation.applications_screen import (
+        from .applications_screen import (
             ApplicationsScreen
         )
 
@@ -468,6 +468,6 @@ class AdminScreen:
 
     def logout(self):
 
-        from presentation.login_screen import LoginScreen
+        from .login_screen import LoginScreen
 
         LoginScreen(self.root)
