@@ -146,7 +146,8 @@ def assigned_students(supervisor_email):
         """, (supervisor_email,)).fetchall()
 
 
-def save_evaluation(supervisor_email, student_email, internship_id, training_status, grade):
+def save_evaluation(supervisor_email, student_email, internship_id, training_status, grade,
+                    previous_evaluation=None):
     if training_status not in TRAINING_STATES:
         raise ValueError("اختَر حالة التدريب.")
     if grade is None or str(grade).strip() == "":
@@ -159,10 +160,16 @@ def save_evaluation(supervisor_email, student_email, internship_id, training_sta
         if not 0 <= grade <= 100:
             raise ValueError("الدرجة لازم تكون بين 0 و100.")
 
+    query = """
+        UPDATE applications SET training_status = ?, grade = ?
+        WHERE student_email = ? AND internship_id = ?
+          AND supervisor_email = ? AND status = 'مقبول'
+    """
+    params = (training_status, grade, student_email, internship_id, supervisor_email)
+    if previous_evaluation is not None:
+        # IS also matches a grade that was still NULL when the form was opened.
+        query += " AND training_status = ? AND grade IS ?"
+        params += previous_evaluation
     with closing(sqlite3.connect(DATABASE)) as db, db:
-        result = db.execute("""
-            UPDATE applications SET training_status = ?, grade = ?
-            WHERE student_email = ? AND internship_id = ?
-              AND supervisor_email = ? AND status = 'مقبول'
-        """, (training_status, grade, student_email, internship_id, supervisor_email))
+        result = db.execute(query, params)
         return result.rowcount == 1

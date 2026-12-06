@@ -80,9 +80,15 @@ class AdminPage:
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل الطلبات. حاول التحديث مرة أخرى.")
             return
+        selected = self.requests.selection()
         self.requests.delete(*self.requests.get_children())
         for row in rows:
-            self.requests.insert("", "end", values=row)
+            internship_id, _, _, _, email, _ = row
+            request_id = f"{internship_id}:{email}"
+            self.requests.insert("", "end", iid=request_id, values=row)
+        if selected and self.requests.exists(selected[0]):
+            self.requests.selection_set(selected[0])
+            self.requests.see(selected[0])
         if not rows and not notice:
             notice = "لا توجد طلبات من الطلاب حتى الآن."
         self.message.config(text=notice)

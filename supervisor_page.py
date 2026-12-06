@@ -76,9 +76,14 @@ class SupervisorPage:
             return
         student = self.students.set(selected[0], "email")
         internship_id = self.students.set(selected[0], "internship_id")
+        previous_evaluation = (
+            self.students.set(selected[0], "training"),
+            self.students.set(selected[0], "grade") or None,
+        )
         try:
             saved = student_data.save_evaluation(
-                self.email, student, internship_id, self.training.get(), self.grade.get()
+                self.email, student, internship_id, self.training.get(), self.grade.get(),
+                previous_evaluation
             )
         except ValueError as error:
             self.message.config(text=str(error))
@@ -89,4 +94,4 @@ class SupervisorPage:
         if saved:
             self.refresh("تم حفظ التقييم.")
         else:
-            self.refresh("تغيّر تعيين هذا التدريب. تم تحديث القائمة.")
+            self.refresh("تغيّر التقييم أو تعيين المشرف. راجع أحدث بيانات التدريب ثم أعد الحفظ.")
