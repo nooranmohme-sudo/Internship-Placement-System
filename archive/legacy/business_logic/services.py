@@ -5,8 +5,8 @@ import secrets
 import sqlite3
 
 from contextlib import closing
-from database.database import connect_db
-from data_access import repositories as repo
+from ..database.database import connect_db
+from ..data_access import repositories as repo
 
 
 class BusinessService:

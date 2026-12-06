@@ -1,6 +1,6 @@
 
 from contextlib import closing
-from database.database import connect_db
+from ..database.database import connect_db
 
 
 class Repository:

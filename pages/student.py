@@ -2,8 +2,8 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
-import student_data
-from tables import make_table
+from data import placements
+from pages.tables import make_table
 
 
 class StudentPage:
@@ -29,19 +29,26 @@ class StudentPage:
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(anchor="e")
         self.applications = make_table(parent, "طلباتي", (
+            ("grade", "الدرجة من 100"), ("training", "حالة التدريب"),
             ("status", "حالة الطلب"), ("company", "الشركة"), ("title", "التدريب")
         ))
+        self.applications.column("grade", width=90)
+        self.applications.column("status", width=95)
+        self.applications.column("training", width=105)
         self.last_applications = []
         self.refresh()
         self.timer = self.applications.after(3000, self.check_decisions)
         self.applications.bind("<Destroy>", self.stop_checking)
 
     def load_applications(self):
-        rows = student_data.student_applications(self.email)
+        rows = placements.student_applications(self.email)
         if rows != self.last_applications:
             self.applications.delete(*self.applications.get_children())
-            for title, company, status in rows:
-                self.applications.insert("", "end", values=(status, company, title))
+            for title, company, status, training, grade in rows:
+                self.applications.insert("", "end", values=(
+                    "—" if grade is None else grade, training if status == "مقبول" else "—",
+                    status, company, title
+                ))
             self.last_applications = rows
 
     def check_decisions(self):
@@ -57,7 +64,7 @@ class StudentPage:
 
     def refresh(self, notice=""):
         try:
-            offers = student_data.available_internships(self.email)
+            offers = placements.available_internships(self.email)
             self.load_applications()
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل البيانات. اضغط تحديث للمحاولة مرة أخرى.")
@@ -77,7 +84,7 @@ class StudentPage:
             self.message.config(text="اختَر فرصة من الجدول الأول.")
             return
         try:
-            submitted = student_data.submit_application(self.email, int(selected[0]))
+            submitted = placements.submit_application(self.email, int(selected[0]))
         except sqlite3.Error:
             self.message.config(text="تعذّر حفظ الطلب. حاول مرة أخرى.")
             return

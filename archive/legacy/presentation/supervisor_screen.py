@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from business_logic.services import (
+from ..business_logic.services import (
     view_supervisor_students,
     save_evaluation
 )
@@ -420,7 +420,7 @@ class SupervisorScreen:
 
     def logout(self):
 
-        from presentation.login_screen import LoginScreen
+        from .login_screen import LoginScreen
 
         LoginScreen(self.root)
 

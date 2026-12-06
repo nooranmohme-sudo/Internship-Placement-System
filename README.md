@@ -1,2 +1,20 @@
-# Internship-Placement-System
-Internship and Training Placement Management System using Python and SQLite
+# نظام إدارة التدريب
+
+تطبيق جامعي بـ Python وTkinter وSQLite. الطالب يقدّم على فرص التدريب، والأدمن يراجع الطلبات ويعيّن المشرف، والمشرف يسجّل حالة التدريب والدرجة.
+
+## التشغيل
+
+من مجلد المشروع شغّل `python main.py`. قاعدة البيانات المحلية `student_training.db` بتتكوّن بجوار `main.py` عند أول دخول.
+
+## ترتيب الملفات
+
+| المكان | المحتوى |
+| --- | --- |
+| [main.py](main.py) | ملف تشغيل التطبيق |
+| [pages/](pages/) | شاشة الدخول، وصفحات الطالب والأدمن والمشرف، وأداة عرض الجداول المشتركة |
+| [data/accounts.py](data/accounts.py) | حسابات التجربة وأدوار المستخدمين |
+| [data/placements.py](data/placements.py) | التعامل مع فرص التدريب والطلبات والتقييمات في SQLite |
+| [tests/](tests/) | اختبارات تكامل الصفحات على قاعدة بيانات مؤقتة |
+| [archive/legacy/](archive/legacy/) | ملفات النسخة السابقة المحفوظة للرجوع إليها |
+
+لتشغيل الاختبارات استخدم `python -m unittest discover -v` من نفس المجلد.
