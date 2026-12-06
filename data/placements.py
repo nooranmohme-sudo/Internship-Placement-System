@@ -4,6 +4,7 @@ from data import catalog
 from data.database import connect_db, prepare_database
 
 TRAINING_STATES = ("لم يبدأ", "قيد التدريب", "مكتمل")
+APPLICATION_STATUSES = ("قيد المراجعة", "مقبول", "مرفوض")
 
 
 def available_internships(email):
@@ -62,6 +63,23 @@ def all_applications(search="", status=""):
                    OR instr(lower(a.student_email), lower(:search)) > 0)
             ORDER BY a.rowid DESC
         """, {"search": search.strip(), "status": status}).fetchall()
+
+
+def admin_reports():
+    with closing(connect_db()) as db:
+        # Read both reports from the same snapshot if another admin accepts a request.
+        db.execute("BEGIN")
+        status_counts = dict.fromkeys(APPLICATION_STATUSES, 0)
+        status_counts.update(db.execute("SELECT status, COUNT(*) FROM applications GROUP BY status"))
+        seats = db.execute("""
+            SELECT i.id, i.title, i.company, i.capacity, COUNT(a.student_email) AS accepted,
+                   i.capacity - COUNT(a.student_email) AS remaining
+            FROM internship_catalog AS i
+            LEFT JOIN applications AS a ON a.internship_id = i.id AND a.status = 'مقبول'
+            GROUP BY i.id
+            ORDER BY i.id
+        """).fetchall()
+        return status_counts, seats
 
 
 def decide_application(email, internship_id, decision):

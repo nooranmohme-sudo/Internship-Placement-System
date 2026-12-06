@@ -6,6 +6,7 @@ from data import placements
 from data.accounts import supervisor_emails
 from pages.tables import make_table
 from pages.catalog import CatalogTabs
+from pages.reports import ReportsPage
 
 
 class AdminPage:
@@ -26,6 +27,8 @@ class AdminPage:
         parent = ttk.Frame(notebook, padding=8)
         notebook.add(parent, text="طلبات الطلاب")
         self.catalog = CatalogTabs(notebook, self.message)
+        self.reports = ReportsPage(notebook, self.message)
+        notebook.add(self.reports, text="التقارير والإحصائيات")
 
         filters = ttk.Frame(parent)
         filters.pack(fill="x")
@@ -34,7 +37,7 @@ class AdminPage:
         ttk.Entry(filters, textvariable=self.search_text, justify="right", width=26).pack(side="right", padx=6)
         ttk.Label(filters, text="حالة الطلب").pack(side="right")
         self.status_filter = ttk.Combobox(filters, state="readonly", width=14,
-                                         values=("كل الحالات", "قيد المراجعة", "مقبول", "مرفوض"))
+                                         values=("كل الحالات",) + placements.APPLICATION_STATUSES)
         self.status_filter.current(0)
         self.status_filter.pack(side="right", padx=6)
         ttk.Button(filters, text="مسح البحث والفلتر", command=self.clear_filters).pack(side="left")
@@ -72,6 +75,8 @@ class AdminPage:
         tab = event.widget.index("current")
         if tab == 0:
             self.refresh()
+        elif event.widget.select() == str(self.reports):
+            self.reports.refresh()
         else:
             self.message.config(text="")
             self.catalog.refresh_tab(tab)
