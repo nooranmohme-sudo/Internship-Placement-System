@@ -49,15 +49,19 @@ def add_internship(title, company, weeks):
     return catalog.save_offer(title, company, weeks)
 
 
-def all_applications():
+def all_applications(search="", status=""):
     with closing(connect_db()) as db:
         return db.execute("""
             SELECT a.internship_id, a.status, i.company, i.title, a.student_email,
                    COALESCE(a.supervisor_email, '—'), COALESCE(u.full_name, '—'), COALESCE(u.gpa, '—')
             FROM applications AS a JOIN internship_catalog AS i ON i.id = a.internship_id
             JOIN users AS u ON u.email = a.student_email
+            WHERE (:status = '' OR a.status = :status)
+              AND (:search = ''
+                   OR instr(lower(u.full_name), lower(:search)) > 0
+                   OR instr(lower(a.student_email), lower(:search)) > 0)
             ORDER BY a.rowid DESC
-        """).fetchall()
+        """, {"search": search.strip(), "status": status}).fetchall()
 
 
 def decide_application(email, internship_id, decision):

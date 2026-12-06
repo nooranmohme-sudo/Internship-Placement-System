@@ -27,6 +27,18 @@ class AdminPage:
         notebook.add(parent, text="طلبات الطلاب")
         self.catalog = CatalogTabs(notebook, self.message)
 
+        filters = ttk.Frame(parent)
+        filters.pack(fill="x")
+        ttk.Label(filters, text="اسم الطالب أو الإيميل").pack(side="right")
+        self.search_text = tk.StringVar(master=filters)
+        ttk.Entry(filters, textvariable=self.search_text, justify="right", width=26).pack(side="right", padx=6)
+        ttk.Label(filters, text="حالة الطلب").pack(side="right")
+        self.status_filter = ttk.Combobox(filters, state="readonly", width=14,
+                                         values=("كل الحالات", "قيد المراجعة", "مقبول", "مرفوض"))
+        self.status_filter.current(0)
+        self.status_filter.pack(side="right", padx=6)
+        ttk.Button(filters, text="مسح البحث والفلتر", command=self.clear_filters).pack(side="left")
+
         self.requests = make_table(parent, "طلبات الطلاب", (
             ("internship_id", "رقم الفرصة"), ("status", "الحالة"), ("company", "الشركة"),
             ("title", "التدريب"), ("email", "بريد الطالب"), ("supervisor", "المشرف المعيّن"),
@@ -51,6 +63,8 @@ class AdminPage:
         if len(supervisors) == 1:
             self.supervisor.current(0)
         ttk.Button(assignment, text="تعيين المشرف", command=self.assign).pack(side="right")
+        self.search_text.trace_add("write", lambda *_: self.refresh())
+        self.status_filter.bind("<<ComboboxSelected>>", lambda event: self.refresh())
         self.refresh()
         notebook.bind("<<NotebookTabChanged>>", self.change_tab)
 
@@ -62,9 +76,17 @@ class AdminPage:
             self.message.config(text="")
             self.catalog.refresh_tab(tab)
 
+    def clear_filters(self):
+        self.status_filter.current(0)
+        self.search_text.set("")
+
     def refresh(self, notice=""):
+        search = self.search_text.get().strip()
+        status = self.status_filter.get()
+        if status == "كل الحالات":
+            status = ""
         try:
-            rows = placements.all_applications()
+            rows = placements.all_applications(search, status)
         except sqlite3.Error:
             self.message.config(text="تعذّر تحميل الطلبات. حاول التحديث مرة أخرى.")
             return
@@ -77,7 +99,10 @@ class AdminPage:
             self.requests.selection_set(selected[0])
             self.requests.see(selected[0])
         if not rows and not notice:
-            notice = "لا توجد طلبات من الطلاب حتى الآن."
+            if search or status:
+                notice = "لا توجد طلبات مطابقة للبحث والفلتر."
+            else:
+                notice = "لا توجد طلبات من الطلاب حتى الآن."
         self.message.config(text=notice)
 
     def decide(self, decision):
