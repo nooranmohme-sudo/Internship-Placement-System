@@ -33,6 +33,14 @@ def pending_offer(db, email, internship_id):
     """, (email, internship_id)).fetchone()
 
 
+def accepted_training(db, email):
+    return db.execute("""
+        SELECT i.title FROM applications AS a JOIN internships AS i ON i.id = a.internship_id
+        WHERE a.student_email = ? COLLATE NOCASE AND a.status = 'مقبول'
+        ORDER BY i.id LIMIT 1
+    """, (email,)).fetchone()
+
+
 def update_decision(db, email, internship_id, decision):
     return db.execute("""
         UPDATE applications SET status = ?

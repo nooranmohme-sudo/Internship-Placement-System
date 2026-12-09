@@ -47,6 +47,9 @@ def decide_application(email, internship_id, decision):
             offer = repositories.pending_offer(db, email, internship_id)
             if offer is None:
                 return False
+            existing = repositories.accepted_training(db, email)
+            if existing is not None:
+                raise ValidationError(f"الطالب مقبول بالفعل في تدريب «{existing[0]}». لا يمكن قبوله في تدريب آخر.")
             require_seat(offer[0])
         return repositories.update_decision(db, email, internship_id, decision)
 

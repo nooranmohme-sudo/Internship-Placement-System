@@ -96,3 +96,29 @@ class CatalogTests(unittest.TestCase):
             services.submit_application("student@example.com", 2)
         offer = next(row for row in catalog.list_offers() if row["id"] == 2)
         self.assertEqual(offer["available_seats"], 0)
+
+    def test_only_one_acceptance_across_concurrent_offers(self):
+        prepare_without_samples()
+        email = "student@example.com"
+        offers = [services.save_offer(title, "Demo", 4, capacity=2) for title in ("Python", "SQL")]
+        for offer in offers:
+            self.assertTrue(services.submit_application(email, offer))
+
+        def accept(offer):
+            try:
+                return services.decide_application(email, offer, "مقبول")
+            except services.ValidationError as error:
+                self.assertIn("الطالب مقبول بالفعل", str(error))
+                return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(accept, offers))
+        self.assertCountEqual(results, [True, False])
+        counts, seats = placements.admin_reports()
+        self.assertEqual(counts, {"قيد المراجعة": 1, "مقبول": 1, "مرفوض": 0})
+        remaining = {row[0]: row[-1] for row in seats}
+        self.assertEqual(remaining[offers[results.index(True)]], 1)
+        pending = offers[results.index(False)]
+        self.assertEqual(remaining[pending], 2)
+        self.assertTrue(services.decide_application(email, pending, "مرفوض"))
+        self.assertTrue(services.submit_application(email, 1))
