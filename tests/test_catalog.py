@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from data import catalog, database, placements
+from tests.fixtures import prepare_without_samples
 
 
 class CatalogTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.student_profiles(), [("student@example.com", None, None)])
 
     def test_eligibility_capacity_and_validation(self):
-        database.prepare_database()
+        prepare_without_samples()
         email = "student@example.com"
         other = "second@example.test"
         with closing(database.connect_db()) as db, db:

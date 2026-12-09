@@ -21,7 +21,7 @@ class AccountTests(unittest.TestCase):
         self.assertIsNone(accounts.get_login_role("student@example.com", "studentdemo1"))
         self.assertIsNone(accounts.get_login_role("missing@example.com", "StudentDemo1"))
         with closing(database.connect_db()) as db, db:
-            hashes = [row[0] for row in db.execute("SELECT password_hash FROM users")]
+            hashes = [row[0] for row in db.execute("SELECT password_hash FROM users WHERE password_hash IS NOT NULL")]
             self.assertEqual(len({value.split("$")[2] for value in hashes}), 3)
             self.assertTrue(all(value.startswith("pbkdf2_sha256$600000$") for value in hashes))
             db.execute("UPDATE users SET password_hash = NULL WHERE role = 'supervisor'")

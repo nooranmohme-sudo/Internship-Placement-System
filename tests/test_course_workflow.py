@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from data import database, placements
 from main import PlacementApp
+from tests.fixtures import prepare_without_samples
 
 
 TEST_PASSWORDS = {"student": "StudentDemo1", "supervisor": "SupervisorDemo1", "admin": "AdminDemo1"}
@@ -36,6 +37,7 @@ class CourseWorkflowTest(unittest.TestCase):
         location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
         location.start()
         self.addCleanup(location.stop)
+        prepare_without_samples()
         try:
             self.root = tk.Tk()
         except tk.TclError as error:

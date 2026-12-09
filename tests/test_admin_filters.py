@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from data import database
 from pages.admin import AdminPage
+from tests.fixtures import prepare_without_samples
 from tests.test_course_workflow import widgets
 
 
@@ -18,7 +19,7 @@ class AdminFilterTests(unittest.TestCase):
         location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
         location.start()
         self.addCleanup(location.stop)
-        database.prepare_database()
+        prepare_without_samples()
         first = "student@example.com"
         second = "sara_2@example.com"
         legacy = "legacy@example.com"

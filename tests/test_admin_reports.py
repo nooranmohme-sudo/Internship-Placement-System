@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from data import catalog, database, placements
 from main import PlacementApp
+from tests.fixtures import prepare_without_samples
 from tests.test_course_workflow import TEST_PASSWORDS, click, widgets
 
 
@@ -18,7 +19,7 @@ class AdminReportTests(unittest.TestCase):
         location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
         location.start()
         self.addCleanup(location.stop)
-        database.prepare_database()
+        prepare_without_samples()
 
     def test_reports_before_any_applications(self):
         counts, offers = placements.admin_reports()

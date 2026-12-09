@@ -2,6 +2,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from data.sample_data import seed_demo_data
+
 
 DATABASE = Path(__file__).resolve().parent.parent / "student_training.db"
 
@@ -35,9 +37,15 @@ def prepare_database():
             return
         if version not in (0, 1):
             raise sqlite3.DatabaseError("Unsupported database version")
+        # Seed only a genuinely new database. Older installations keep their own records.
+        fresh = version == 0 and not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
+        ).fetchone()
         if version == 0:
             prepare_users_and_applications(db)
         prepare_catalog(db)
+        if fresh:
+            seed_demo_data(db)
         db.execute("PRAGMA user_version = 2")
 
 
