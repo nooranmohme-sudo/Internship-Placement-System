@@ -1,5 +1,8 @@
+import csv
 import sqlite3
-from tkinter import ttk
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from tkinter import filedialog, ttk
 
 from data import placements
 from pages.tables import make_table
@@ -9,7 +12,12 @@ class ReportsPage(ttk.Frame):
     def __init__(self, parent, message):
         super().__init__(parent, padding=8)
         self.message = message
-        ttk.Button(self, text="تحديث التقارير", command=self.refresh).pack(anchor="e")
+        actions = ttk.Frame(self)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="تحديث التقارير", command=self.refresh).pack(side="right")
+        self.export_button = ttk.Button(actions, text="حفظ تقرير المقاعد CSV", command=self.export_seats,
+                                        state="disabled")
+        self.export_button.pack(side="right", padx=6)
         self.statuses = make_table(self, "عدد الطلبات حسب الحالة", (
             ("count", "عدد الطلبات"), ("status", "حالة الطلب")
         ))
@@ -24,6 +32,7 @@ class ReportsPage(ttk.Frame):
         try:
             counts, offers = placements.admin_reports()
         except sqlite3.Error:
+            self.export_button.configure(state="disabled")
             self.message.config(text="تعذّر تحميل التقارير. اضغط تحديث التقارير للمحاولة مرة أخرى.")
             return
 
@@ -37,3 +46,29 @@ class ReportsPage(ttk.Frame):
             self.seats.insert("", "end", iid=str(offer_id),
                               values=(remaining, accepted, capacity, company, title, offer_id))
         self.message.config(text="" if offers else "لا توجد فرص تدريب مسجلة.")
+        self.export_button.configure(state="normal")
+
+    def export_seats(self):
+        filename = filedialog.asksaveasfilename(
+            parent=self, title="حفظ تقرير المقاعد", initialfile="تقرير المقاعد.csv",
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")]
+        )
+        if not filename:
+            return
+
+        target = Path(filename)
+        columns = self.seats["columns"]
+        try:
+            # Finish writing before replacing a previously saved report.
+            with TemporaryDirectory(dir=target.parent) as folder:
+                temporary = Path(folder) / "seats.csv"
+                with temporary.open("w", encoding="utf-8-sig", newline="") as output:
+                    writer = csv.writer(output)
+                    writer.writerow([self.seats.heading(col, "text") for col in columns])
+                    for row in self.seats.get_children():
+                        writer.writerow([self.seats.set(row, col) for col in columns])
+                temporary.replace(target)
+        except OSError:
+            self.message.config(text="تعذّر حفظ التقرير. اختَر مكانًا متاحًا وتأكد إن الملف مغلق.")
+            return
+        self.message.config(text="تم حفظ تقرير المقاعد في " + target.name)

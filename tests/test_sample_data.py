@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import tkinter as tk
 import unittest
@@ -70,3 +71,11 @@ class SampleDataTests(unittest.TestCase):
                          {"مقبول": 3, "مرفوض": 2, "قيد المراجعة": 2})
         self.assertEqual([tuple(int(seats.set(i, c)) for c in ("capacity", "accepted", "remaining"))
                           for i in seats.get_children()], [(4, 1, 3), (3, 0, 3), (2, 2, 0)])
+
+        path = database.DATABASE.with_name("تقرير المقاعد.csv")
+        with patch("pages.reports.filedialog.asksaveasfilename", return_value=str(path)):
+            click(app, "حفظ تقرير المقاعد CSV")
+        with path.open(encoding="utf-8-sig", newline="") as saved:
+            rows = list(csv.reader(saved))
+        self.assertEqual(rows[0], ["المتبقي", "المقبولون", "إجمالي المقاعد", "الشركة", "التدريب", "رقم الفرصة"])
+        self.assertEqual(rows[1:], [[seats.set(i, c) for c in seats["columns"]] for i in seats.get_children()])

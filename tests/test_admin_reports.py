@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import tkinter as tk
 import unittest
@@ -70,6 +71,26 @@ class AdminReportTests(unittest.TestCase):
         self.assertEqual(seat_counts(2), ("غير محدد", "1", "غير محدد"))
         self.assertEqual(seat_counts(3), ("0", "0", "0"))
         self.assertEqual(seat_counts(unused), ("5", "0", "5"))
+
+        title = 'تدريب, "تجريبي"'
+        catalog.save_offer(title, "شركة أفق", 4, capacity=5, offer_id=unused)
+        click(app, "تحديث التقارير")
+        path = database.DATABASE.with_name("seats.csv")
+        with patch("pages.reports.filedialog.asksaveasfilename", return_value=""):
+            click(app, "حفظ تقرير المقاعد CSV")
+        self.assertFalse(path.exists())
+        with patch("pages.reports.filedialog.asksaveasfilename", return_value=str(path)):
+            click(app, "حفظ تقرير المقاعد CSV")
+            with path.open(encoding="utf-8-sig", newline="") as saved:
+                rows = {row["رقم الفرصة"]: row for row in csv.DictReader(saved)}
+            self.assertEqual(rows[str(unused)]["التدريب"], title)
+            self.assertEqual(rows["2"]["المتبقي"], "غير محدد")
+            self.assertEqual(rows["3"]["إجمالي المقاعد"], "0")
+            original = path.read_bytes()
+            with patch("pages.reports.Path.replace", side_effect=PermissionError):
+                click(app, "حفظ تقرير المقاعد CSV")
+            self.assertEqual(path.read_bytes(), original)
+            self.assertIn("تعذّر حفظ التقرير", notebook.nametowidget(reports_tab).message.cget("text"))
 
         notebook.select(tabs["طلبات الطلاب"])
         window.update()
