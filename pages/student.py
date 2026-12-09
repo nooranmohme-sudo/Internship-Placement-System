@@ -2,6 +2,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from business_logic import services
 from data import catalog, placements
 from pages.tables import make_table
 
@@ -109,8 +110,8 @@ class StudentPage:
             self.message.config(text="اختَر فرصة من الجدول الأول.")
             return
         try:
-            submitted = placements.submit_application(self.email, int(selected[0]))
-        except ValueError as error:
+            submitted = services.submit_application(self.email, int(selected[0]))
+        except services.ValidationError as error:
             self.refresh(str(error))
             return
         except sqlite3.Error:

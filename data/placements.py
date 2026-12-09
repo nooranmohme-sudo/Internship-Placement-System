@@ -1,5 +1,6 @@
 from contextlib import closing
 
+from business_logic.services import decide_application, submit_application
 from data import catalog
 from data.database import connect_db, prepare_database
 
@@ -9,30 +10,6 @@ APPLICATION_STATUSES = ("قيد المراجعة", "مقبول", "مرفوض")
 
 def available_internships(email):
     return [(r["id"], r["title"], r["company"], r["weeks"]) for r in catalog.list_offers(email)]
-
-
-def submit_application(email, internship_id):
-    with closing(connect_db()) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        eligibility = db.execute("""
-            SELECT u.email, u.gpa, i.min_gpa FROM internship_catalog AS i JOIN users AS u ON u.email = ?
-            WHERE i.id = ? AND i.is_open = 1 AND u.role = 'student'
-              AND u.password_hash IS NOT NULL
-              AND (i.available_seats IS NULL OR i.available_seats > 0)
-        """, (email, internship_id)).fetchone()
-        if eligibility is None:
-            return False
-        student, gpa, minimum = eligibility
-        if minimum is not None:
-            if gpa is None:
-                raise ValueError("اطلب من الأدمن تسجيل معدلك قبل التقديم على هذه الفرصة.")
-            if gpa < minimum:
-                raise ValueError("معدلك أقل من الحد المطلوب لهذه الفرصة.")
-        result = db.execute("""
-            INSERT INTO applications (student_email, internship_id) VALUES (?, ?)
-            ON CONFLICT(student_email, internship_id) DO NOTHING
-        """, (student, internship_id))
-        return result.rowcount == 1
 
 
 def student_applications(email):
@@ -80,22 +57,6 @@ def admin_reports():
             ORDER BY i.id
         """).fetchall()
         return status_counts, seats
-
-
-def decide_application(email, internship_id, decision):
-    if decision not in ("مقبول", "مرفوض"):
-        raise ValueError("اختر القبول أو الرفض.")
-    with closing(connect_db()) as db, db:
-        if decision == "مقبول":
-            db.execute("BEGIN IMMEDIATE")
-            offer = db.execute("SELECT available_seats FROM internship_catalog WHERE id = ?", (internship_id,)).fetchone()
-            if offer and offer[0] is not None and offer[0] <= 0:
-                raise ValueError("اكتملت مقاعد هذه الفرصة.")
-        result = db.execute("""
-            UPDATE applications SET status = ?
-            WHERE student_email = ? AND internship_id = ? AND status = 'قيد المراجعة'
-        """, (decision, email, internship_id))
-        return result.rowcount == 1
 
 
 def assign_supervisor(student_email, internship_id, supervisor_email):

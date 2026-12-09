@@ -2,6 +2,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
+from business_logic import services
 from data import catalog
 from pages.tables import make_table
 
@@ -124,9 +125,9 @@ class CatalogTabs:
     def save_offer(self):
         selected = self.offers.selection()
         try:
-            catalog.save_offer(**{key: entry.get() for key, entry in self.fields.items()},
+            services.save_offer(**{key: entry.get() for key, entry in self.fields.items()},
                                offer_id=int(selected[0]) if selected else None)
-        except ValueError as error:
+        except services.ValidationError as error:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:
@@ -162,8 +163,8 @@ class CatalogTabs:
             self.message.config(text="اختر الطالب أولًا.")
             return
         try:
-            catalog.save_student_profile(selected[0], self.student_name.get(), self.gpa.get())
-        except ValueError as error:
+            services.save_student_profile(selected[0], self.student_name.get(), self.gpa.get())
+        except services.ValidationError as error:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:

@@ -2,6 +2,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
+from business_logic import services
 from data import placements
 from data.accounts import supervisor_emails
 from pages.tables import make_table
@@ -118,8 +119,8 @@ class AdminPage:
         email = self.requests.set(selected[0], "email")
         internship_id = self.requests.set(selected[0], "internship_id")
         try:
-            saved = placements.decide_application(email, internship_id, decision)
-        except ValueError as error:
+            saved = services.decide_application(email, internship_id, decision)
+        except services.ValidationError as error:
             self.refresh(str(error))
             return
         except sqlite3.Error:
