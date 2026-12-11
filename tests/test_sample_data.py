@@ -26,7 +26,7 @@ class SampleDataTests(unittest.TestCase):
         with closing(database.connect_db()) as db, db:
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(db.execute("SELECT COUNT(*), COUNT(DISTINCT gpa), COUNT(full_name) FROM users WHERE role='student'").fetchone(), (10, 10, 10))
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM companies").fetchone(), (10,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM companies").fetchone(), (15,))
             self.assertEqual(db.execute("SELECT COUNT(grade) FROM applications").fetchone(), (2,))
             db.execute("UPDATE applications SET grade=94 WHERE student_email='student@example.com'")
         database.prepare_database()
@@ -71,7 +71,8 @@ class SampleDataTests(unittest.TestCase):
         self.assertEqual({statuses.set(i, "status"): int(statuses.set(i, "count")) for i in statuses.get_children()},
                          {"Accepted": 3, "Rejected": 2, "Pending": 2})
         self.assertEqual([tuple(int(seats.set(i, c)) for c in ("capacity", "accepted", "remaining"))
-                          for i in seats.get_children()], [(4, 1, 3), (3, 0, 3), (2, 2, 0)])
+                          for i in seats.get_children()], [(4, 1, 3), (3, 0, 3), (2, 2, 0),
+                                                          (6, 0, 6), (8, 0, 8), (7, 0, 7), (5, 0, 5), (6, 0, 6)])
 
         path = database.DATABASE.with_name("seat-report.csv")
         with patch("pages.reports.filedialog.asksaveasfilename", return_value=str(path)):

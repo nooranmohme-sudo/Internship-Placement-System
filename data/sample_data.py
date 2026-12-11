@@ -30,6 +30,23 @@ OFFERS = (
 )
 
 
+def add_new_placements(db):
+    placements = (
+        ("Northstar Systems", "Cloud Operations", 8, 6, 2.8, "Monitor services and document deployments."),
+        ("Riverstone Labs", "Data Engineering", 8, 8, 3.0, "Build data pipelines and check data quality."),
+        ("Copperline Studio", "Product Design", 6, 7, 2.5, "Design and test interface prototypes."),
+        ("Parkside Technologies", "Mobile Development", 8, 5, 2.7, "Build and test mobile application features."),
+        ("Fieldstone Research", "Business Analysis", 6, 6, 2.5, "Analyze requirements and present findings."),
+    )
+    for company, title, weeks, capacity, min_gpa, description in placements:
+        db.execute("INSERT INTO companies (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (company,))
+        db.execute("""
+            INSERT INTO internships (company_id, title, weeks, capacity, min_gpa, description)
+            SELECT c.id, ?, ?, ?, ?, ? FROM companies AS c WHERE c.name = ?
+            AND NOT EXISTS (SELECT 1 FROM internships WHERE company_id = c.id AND title = ?)
+        """, (title, weeks, capacity, min_gpa, description, company, title))
+
+
 def seed_demo_data(db, fresh):
     for email, name, old_name, gpa in STUDENTS:
         db.execute("""

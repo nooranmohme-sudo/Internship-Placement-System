@@ -24,7 +24,7 @@ Select **Student Sign Up**, enter your full name, a new email address, your GPA 
 | Admin | admin@example.com | AdminDemo1 |
 | Supervisor | supervisor@example.com | SupervisorDemo1 |
 
-The sample directory contains ten fictional student profiles with different GPAs and ten companies. The default student is **Nour Ahmed**, GPA **3.6**. Use the three accounts above to test existing roles, or register a student under a new email address.
+The sample directory contains ten fictional student profiles with different GPAs and fifteen companies. The default student is **Nour Ahmed**, GPA **3.6**. Use the three accounts above to test existing roles, or register a student under a new email address.
 
 ## Walkthrough
 
@@ -33,13 +33,18 @@ The sample directory contains ten fictional student profiles with different GPAs
 - **Supervisor:** Open an assigned placement, update training status and optionally enter a grade from 0 to 100. Saved changes appear on the student's dashboard.
 - **Reports and Statistics:** Review application counts by status and see each internship's capacity, accepted students and remaining seats. Use **Export Seat Report to CSV** to save the seat table.
 
-On a **new database**, there are three internships and seven applications (two pending, three accepted and two rejected). Searching for `Ahmed` with the **Pending** filter finds Salma Ahmed. Nour has a completed evaluation of 92/100. Initial seat totals are:
+On a **new database**, eight internships offer 41 seats in total. Seven applications are preloaded (two pending, three accepted and two rejected). Searching for `Ahmed` with the **Pending** filter finds Salma Ahmed. Nour has a completed evaluation of 92/100. Initial seat totals are:
 
 | Internship | Capacity | Accepted | Remaining |
 | --- | ---: | ---: | ---: |
 | Data Analytics | 4 | 1 | 3 |
 | Python Application Development | 3 | 0 | 3 |
 | Software Testing | 2 | 2 | 0 |
+| Cloud Operations | 6 | 0 | 6 |
+| Data Engineering | 8 | 0 | 8 |
+| Product Design | 7 | 0 | 7 |
+| Mobile Development | 5 | 0 | 5 |
+| Business Analysis | 6 | 0 | 6 |
 
 On upgrade, the application keeps existing applications, assignments, grades and credentials. It translates built-in demo records and stored status values, fills missing demo profile information and adds the sample directory. Custom names and recorded GPAs are preserved.
 

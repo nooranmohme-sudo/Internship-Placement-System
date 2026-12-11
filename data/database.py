@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from data.sample_data import seed_demo_data
+from data.sample_data import add_new_placements, seed_demo_data
 
 
 DATABASE = Path(__file__).resolve().parent.parent / "student_training.db"
@@ -29,13 +29,13 @@ def connect_db():
 
 def prepare_database():
     with closing(connect_db()) as db, db:
-        if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+        if db.execute("PRAGMA user_version").fetchone()[0] == 4:
             return
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 3:
+        if version == 4:
             return
-        if version not in (0, 1, 2):
+        if version not in (0, 1, 2, 3):
             raise sqlite3.DatabaseError("Unsupported database version")
         # Existing installations get the sample directory, but keep their application history.
         fresh = version == 0 and not db.execute(
@@ -45,12 +45,14 @@ def prepare_database():
             prepare_users_and_applications(db)
         if version < 2:
             prepare_catalog(db)
-        else:
+        elif version == 2:
             db.execute("DROP VIEW IF EXISTS internship_catalog")
             prepare_applications(db, rebuild=True)
-        create_catalog_view(db)
-        seed_demo_data(db, fresh)
-        db.execute("PRAGMA user_version = 3")
+        if version < 3:
+            create_catalog_view(db)
+            seed_demo_data(db, fresh)
+        add_new_placements(db)
+        db.execute("PRAGMA user_version = 4")
 
 
 def prepare_users_and_applications(db):
