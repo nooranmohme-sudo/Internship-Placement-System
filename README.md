@@ -1,51 +1,61 @@
-# نظام إدارة التدريب
+# Internship Placement System
 
-تطبيق جامعي بـ Python وTkinter وSQLite. الطالب يقدّم على فرص التدريب، والأدمن يراجع الطلبات ويعيّن المشرف، والمشرف يسجّل حالة التدريب والدرجة.
+A Python desktop application for student applications, internship placement and supervisor evaluations. The interface uses Tkinter and the database uses SQLite.
 
-## التشغيل
+## Run in VS Code
 
-من مجلد المشروع شغّل `python main.py`. قاعدة البيانات المحلية `student_training.db` بتتكوّن بجوار `main.py` عند أول دخول.
+Open the project folder, choose **Terminal → New Terminal**, and run:
 
-## حسابات التجربة
+```powershell
+python main.py
+```
 
-| الدور | البريد الإلكتروني | كلمة المرور |
+On Windows you can also run `py main.py`. Use a Python installation that includes Tkinter. On the first sign-in or registration the application prepares `student_training.db` next to `main.py`.
+
+## Student sign-up and sign-in
+
+Select **Student Sign Up**, enter your full name, a new email address, your GPA from 0 to 4, and a password of at least eight characters. **Create Account** opens your Student Dashboard. After signing out, use **Sign In** with the same email and password. Email matching is case-insensitive. New registrations always have the student role. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes.
+
+## Demo accounts
+
+| Role | Email | Password |
 | --- | --- | --- |
-| الطالب | `student@example.com` | `StudentDemo1` |
-| المشرف | `supervisor@example.com` | `SupervisorDemo1` |
-| الأدمن | `admin@example.com` | `AdminDemo1` |
+| Student | student@example.com | StudentDemo1 |
+| Admin | admin@example.com | AdminDemo1 |
+| Supervisor | supervisor@example.com | SupervisorDemo1 |
 
-دي حسابات تجريبية معلنة للمقيّم. التطبيق بيتحقق من كلمة المرور باستخدام PBKDF2-HMAC-SHA256 وملح مختلف لكل حساب. عند فتح قاعدة قديمة، بيربط كل طلب بالطالب والمشرف ويحفظ التقييمات السابقة.
+The sample directory contains ten fictional student profiles with different GPAs and ten companies. The default student is **Nour Ahmed**, GPA **3.6**. Use the three accounts above to test existing roles, or register a student under a new email address.
 
-## الشركات وبيانات التدريب
+## Walkthrough
 
-عند أول تشغيل بقاعدة جديدة، البرنامج بيجهّز ٥ طلاب بمعدلات مختلفة و٣ فرص بسعات ٤ و٣ و٢ مقاعد. حساب الطالب التجريبي باسم نور أحمد، وفي «طلباتي» هتلاقي تقييمها المحفوظ ٩٢ من ١٠٠. باقي الطلاب سجلات تجريبية للعرض، وحسابات الدخول موضحة في الجدول أعلاه.
+- **Student:** Browse open internships, view details, and apply. Track decisions, training status and grades in **My Applications**. The same student can apply to multiple internships and can be accepted into one.
+- **Admin:** Add companies, edit internship details and student profiles, and review applications. Combine a name or email search with a status filter. Accept or reject a pending application and assign a supervisor to an accepted placement.
+- **Supervisor:** Open an assigned placement, update training status and optionally enter a grade from 0 to 100. Saved changes appear on the student's dashboard.
+- **Reports and Statistics:** Review application counts by status and see each internship's capacity, accepted students and remaining seats. Use **Export Seat Report to CSV** to save the seat table.
 
-لتجربة الأدمن، ابحث عن «أحمد» واختَر «قيد المراجعة» فتظهر سلمى أحمد. عند البداية، تقرير الحالات فيه طلبان قيد المراجعة و٣ مقبولة وطلبان مرفوضان. المقاعد المتبقية بالترتيب ٣ لتحليل البيانات، و٣ لتطوير تطبيقات بايثون، وصفر لاختبار البرمجيات. الأرقام دي بتتغيّر مع استخدام البرنامج. القواعد الموجودة قبل التحديث بتحتفظ ببياناتها من غير إضافة العينات.
+On a **new database**, there are three internships and seven applications (two pending, three accepted and two rejected). Searching for `Ahmed` with the **Pending** filter finds Salma Ahmed. Nour has a completed evaluation of 92/100. Initial seat totals are:
 
-من صفحة الأدمن افتح «الشركات» لإضافة شركة، أو «بيانات الطلاب» لتسجيل اسم الطالب ومعدّله من 4. في «فرص التدريب» تقدر تضيف فرصة أو تختار صف لتعديل بياناته. لكل فرصة شركة ومدة بالأسابيع، وتقدر تسجّل وصفها وتاريخ بدايتها والحد الأدنى للمعدل وإجمالي المقاعد.
+| Internship | Capacity | Accepted | Remaining |
+| --- | ---: | ---: | ---: |
+| Data Analytics | 4 | 1 | 3 |
+| Python Application Development | 3 | 0 | 3 |
+| Software Testing | 2 | 2 | 0 |
 
-الطالب بيشوف اسمه ومعدّله والمقاعد المتاحة. زر «تفاصيل الفرصة» بيعرض الوصف وتاريخ البداية. لو الفرصة فيها حد أدنى للمعدل، لازم يكون معدل الطالب مسجّل ويساوي الحد أو يزيد عنه. المقعد بيتحجز عند قبول الطلب. الفرص القديمة بتحتفظ ببياناتها، والمعدل وعدد المقاعد بيفضلوا من غير حد لحد ما الأدمن يحدّدهم.
+On upgrade, the application keeps existing applications, assignments, grades and credentials. It translates built-in demo records and stored status values, fills missing demo profile information and adds the sample directory. Custom names and recorded GPAs are preserved.
 
-في تبويب «طلبات الطلاب»، اكتب جزء من اسم الطالب أو إيميله واختَر حالة الطلب. الجدول بيتحدّث مع الكتابة وتغيير الحالة. زر «مسح البحث والفلتر» بيرجّع كل الطلبات.
+## Project files
 
-تبويب «التقارير والإحصائيات» عند الأدمن بيعرض عدد الطلبات في كل حالة، وإجمالي المقاعد والمقبولين والمتبقي لكل فرصة. لو عدد المقاعد لسه ما اتسجّلش، الإجمالي والمتبقي بيظهروا «غير محدد»، وعدد المقبولين بيظهر عادي. الأرقام بتتحدّث عند فتح التبويب أو الضغط على «تحديث التقارير».
-
-من نفس التبويب اضغط «حفظ تقرير المقاعد CSV» واختَر مكان الحفظ. الملف بيحتوي على عناوين جدول المقاعد وصفوفه زي ما هي معروضة، بترميز UTF-8 يدعم العربي في Excel.
-
-الطالب يقدر يقدّم على أكتر من فرصة. عند قبول طلب، بيتحقق البرنامج إن الطالب معندوش قبول سابق في تدريب تاني. لو عنده قبول، الأدمن بيشوف اسم التدريب المقبول فيه، والطلب الجديد بيفضل قيد المراجعة والمقعد بيفضل متاح.
-
-## ترتيب الملفات
-
-التقديم والقبول وحفظ بيانات المعدّل والسعة بيمرّوا من الواجهة إلى `business_logic/services.py`. الدوال دي بتطبّق قواعد المعدّل والمقاعد وبتبلّغ الواجهة عن مخالفتها باستخدام `ValidationError`. ملف `data/repositories.py` مسؤول عن قراءة البيانات وكتابتها للعمليات دي. فحص المقعد وتسجيل القبول بيحصلوا داخل معاملة واحدة عشان آخر مقعد ما يتحجزش مرتين.
-
-| المكان | المحتوى |
+| Location | Responsibility |
 | --- | --- |
-| [main.py](main.py) | ملف تشغيل التطبيق |
-| [pages/](pages/) | شاشة الدخول، وصفحات الطالب والأدمن والمشرف، وأداة عرض الجداول المشتركة |
-| [data/database.py](data/database.py) | إنشاء الجداول وترقية قاعدة البيانات القديمة |
-| [data/accounts.py](data/accounts.py) | التحقق من كلمة المرور وقراءة الدور من جدول المستخدمين |
-| [data/catalog.py](data/catalog.py) | الشركات وبيانات الطلاب وتفاصيل فرص التدريب |
-| [data/placements.py](data/placements.py) | التعامل مع فرص التدريب والطلبات والتقييمات في SQLite |
-| [tests/](tests/) | اختبارات تكامل الصفحات على قاعدة بيانات مؤقتة |
+| `main.py`, `pages/` | Application entry point, sign-in and sign-up forms, dashboards and reports |
+| `business_logic/services.py` | Registration validation, GPA and seat checks, and placement decisions |
+| `data/accounts.py` | Student account creation and password verification |
+| `data/database.py`, `data/sample_data.py` | SQLite setup, version upgrades and demo records |
+| `data/repositories.py`, `data/catalog.py`, `data/placements.py` | Database reads, writes and reports |
+| `tests/` | Tests using isolated SQLite databases, including Tkinter workflows |
 
-لتشغيل الاختبارات استخدم `python -m unittest discover -v` من نفس المجلد.
+Run the tests from the project directory:
+
+```powershell
+python -m unittest discover -v
+```

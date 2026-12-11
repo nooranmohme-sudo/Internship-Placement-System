@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from data import accounts, database, placements
+from business_logic import services
 
 
 class AccountTests(unittest.TestCase):
@@ -15,6 +16,26 @@ class AccountTests(unittest.TestCase):
         location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
         location.start()
         self.addCleanup(location.stop)
+
+    def test_registration_validation_credentials_and_existing_roles(self):
+        for name, email, gpa, password in [
+            (" ", "new@example.test", 3, "Password12"), ("New", "incomplete@", 3, "Password12"),
+            ("New", "new@example.test", "", "Password12"), ("New", "new@example.test", 3, "short"),
+            ("New", " ADMIN@EXAMPLE.COM ", 3, "Password12"),
+        ]:
+            with self.subTest(email=email, gpa=gpa), self.assertRaises(services.ValidationError):
+                services.register_student(name, email, gpa, password)
+        email = services.register_student(" Alex ", " ALEX@example.test ", 0, "Password12")
+        self.assertEqual(accounts.get_login_role(email, "Password12"), "student")
+        self.assertIsNone(accounts.get_login_role(email, "wrong"))
+        with self.assertRaises(services.ValidationError):
+            services.register_student("Changed", email.upper(), 4, "NewPassword")
+        with closing(database.connect_db()) as db:
+            name, gpa, stored = db.execute("SELECT full_name, gpa, password_hash FROM users WHERE email=?",
+                                           (email,)).fetchone()
+            self.assertEqual((name, gpa), ("Alex", 0))
+            self.assertTrue(stored.startswith("pbkdf2_sha256$600000$"))
+        self.assertEqual(accounts.get_login_role("admin@example.com", "AdminDemo1"), "admin")
 
     def test_login_uses_stored_hash_and_role(self):
         self.assertEqual(accounts.get_login_role(" STUDENT@EXAMPLE.COM ", "StudentDemo1"), "student")
@@ -41,14 +62,17 @@ class AccountTests(unittest.TestCase):
                 );
                 INSERT INTO applications VALUES
                     ('student@example.com', 8, 'مقبول', 'supervisor@example.com', 'مكتمل', 0),
-                    ('old-student@example.test', 8, 'مقبول', 'old-supervisor@example.test', 'مكتمل', 91.5),
-                    ('waiting@example.test', 8, 'قيد المراجعة', NULL, 'لم يبدأ', NULL);
+                    ('old-student@example.test', 8, 'Accepted', 'old-supervisor@example.test', 'Completed', 91.5),
+                    ('waiting@example.test', 8, 'Pending', NULL, 'Not started', NULL);
             """)
             before = db.execute("SELECT rowid, * FROM applications ORDER BY rowid").fetchall()
         database.prepare_database()
         database.prepare_database()
         with closing(database.connect_db()) as db, db:
-            self.assertEqual(db.execute("SELECT rowid, * FROM applications ORDER BY rowid").fetchall(), before)
+            converted = list(before)
+            rowid, email, offer, _, supervisor, _, grade = before[0]
+            converted[0] = (rowid, email, offer, "Accepted", supervisor, "Completed", grade)
+            self.assertEqual(db.execute("SELECT rowid, * FROM applications ORDER BY rowid").fetchall(), converted)
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual({(r[3], r[2]) for r in db.execute("PRAGMA foreign_key_list(applications)")},
                              {("student_email", "users"), ("supervisor_email", "users"),
@@ -67,8 +91,8 @@ class AccountTests(unittest.TestCase):
                 INSERT INTO internships VALUES (1, 'Python', 'Example', 4, 1);
                 CREATE TABLE applications (student_email TEXT, internship_id INTEGER, status TEXT,
                                            PRIMARY KEY(student_email, internship_id));
-                INSERT INTO applications VALUES ('student@example.com', 1, 'مرفوض');
+                INSERT INTO applications VALUES ('student@example.com', 1, 'Rejected');
             """)
         database.prepare_database()
         self.assertEqual(placements.student_applications("student@example.com"),
-                         [("Python", "Example", "مرفوض", "لم يبدأ", None)])
+                         [("Python", "Example", "Rejected", "Not started", None)])

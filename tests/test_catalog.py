@@ -25,20 +25,21 @@ class CatalogTests(unittest.TestCase):
             db.executemany("INSERT INTO internships VALUES (?, ?, ?, ?, ?)",
                            [(11, "First", "Demo", 7, 0), (12, "Second", "Demo", 2, 1)])
             db.execute("""INSERT INTO applications VALUES
-                ('student@example.com', 11, 'مقبول', 'supervisor@example.com', 'مكتمل', 0)""")
+                ('student@example.com', 11, 'Accepted', 'supervisor@example.com', 'Completed', 0)""")
             users = db.execute("SELECT email, role, password_hash FROM users ORDER BY email").fetchall()
             offers = db.execute("SELECT * FROM internships ORDER BY id").fetchall()
             applications = db.execute("SELECT rowid, * FROM applications").fetchall()
         database.prepare_database()
         database.prepare_database()
         with closing(database.connect_db()) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
-            self.assertEqual(db.execute("SELECT email, role, password_hash FROM users ORDER BY email").fetchall(), users)
+            current_users = db.execute("SELECT email, role, password_hash FROM users").fetchall()
+            self.assertTrue(set(users).issubset(current_users))
             self.assertEqual(db.execute("SELECT id, title, company, weeks, is_open FROM internship_catalog ORDER BY id").fetchall(), offers)
             self.assertEqual(db.execute("SELECT rowid, * FROM applications").fetchall(), applications)
             self.assertEqual(db.execute("SELECT COUNT(DISTINCT company_id) FROM internships WHERE id IN (11, 12)").fetchone(), (1,))
-        self.assertEqual(catalog.student_profiles(), [("student@example.com", None, None)])
+        self.assertEqual(catalog.student_profiles("student@example.com"), [("student@example.com", "Nour Ahmed", 3.6)])
 
     def test_eligibility_capacity_and_validation(self):
         prepare_without_samples()
@@ -66,10 +67,10 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(placements.submit_application(email, offer))
         self.assertFalse(placements.submit_application(email, offer))
         self.assertTrue(placements.submit_application(other, offer))
-        self.assertTrue(placements.decide_application(email, offer, "مقبول"))
+        self.assertTrue(placements.decide_application(email, offer, "Accepted"))
         with self.assertRaises(services.ValidationError):
-            placements.decide_application(other, offer, "مقبول")
-        self.assertEqual(placements.student_applications(other)[0][2], "قيد المراجعة")
+            placements.decide_application(other, offer, "Accepted")
+        self.assertEqual(placements.student_applications(other)[0][2], "Pending")
         with self.assertRaises(services.ValidationError):
             catalog.save_offer("Test", "Demo", 4, capacity=0, offer_id=offer)
         row = next(row for row in catalog.list_offers() if row["id"] == offer)
@@ -83,7 +84,7 @@ class CatalogTests(unittest.TestCase):
 
         def accept(email):
             try:
-                return services.decide_application(email, 2, "مقبول")
+                return services.decide_application(email, 2, "Accepted")
             except services.ValidationError:
                 return False
 
@@ -91,7 +92,7 @@ class CatalogTests(unittest.TestCase):
             outcomes = list(pool.map(accept, students))
         self.assertCountEqual(outcomes, [True, False])
         pending = students[outcomes.index(False)]
-        self.assertTrue(services.decide_application(pending, 2, "مرفوض"))
+        self.assertTrue(services.decide_application(pending, 2, "Rejected"))
         with self.assertRaises(services.ValidationError):
             services.submit_application("student@example.com", 2)
         offer = next(row for row in catalog.list_offers() if row["id"] == 2)
@@ -106,19 +107,19 @@ class CatalogTests(unittest.TestCase):
 
         def accept(offer):
             try:
-                return services.decide_application(email, offer, "مقبول")
+                return services.decide_application(email, offer, "Accepted")
             except services.ValidationError as error:
-                self.assertIn("الطالب مقبول بالفعل", str(error))
+                self.assertIn("The student already has an accepted internship", str(error))
                 return False
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(accept, offers))
         self.assertCountEqual(results, [True, False])
         counts, seats = placements.admin_reports()
-        self.assertEqual(counts, {"قيد المراجعة": 1, "مقبول": 1, "مرفوض": 0})
+        self.assertEqual(counts, {"Pending": 1, "Accepted": 1, "Rejected": 0})
         remaining = {row[0]: row[-1] for row in seats}
         self.assertEqual(remaining[offers[results.index(True)]], 1)
         pending = offers[results.index(False)]
         self.assertEqual(remaining[pending], 2)
-        self.assertTrue(services.decide_application(email, pending, "مرفوض"))
+        self.assertTrue(services.decide_application(email, pending, "Rejected"))
         self.assertTrue(services.submit_application(email, 1))

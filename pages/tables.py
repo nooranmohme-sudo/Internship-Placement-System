@@ -9,8 +9,8 @@ def make_table(parent, title, columns):
         selectmode="browse", height=4
     )
     for key, label in columns:
-        table.heading(key, text=label, anchor="e")
-        table.column(key, width=140, minwidth=70, anchor="e")
+        table.heading(key, text=label, anchor="w")
+        table.column(key, width=140, minwidth=70, anchor="w")
     scrollbar = ttk.Scrollbar(group, orient="vertical", command=table.yview)
     table.configure(yscrollcommand=scrollbar.set)
     scrollbar.pack(side="right", fill="y")

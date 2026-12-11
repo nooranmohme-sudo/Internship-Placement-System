@@ -13,59 +13,59 @@ class CatalogTabs:
         offers = ttk.Frame(notebook, padding=10)
         companies = ttk.Frame(notebook, padding=10)
         students = ttk.Frame(notebook, padding=10)
-        notebook.add(offers, text="فرص التدريب")
-        notebook.add(companies, text="الشركات")
-        notebook.add(students, text="بيانات الطلاب")
+        notebook.add(offers, text="Internships")
+        notebook.add(companies, text="Companies")
+        notebook.add(students, text="Student Profiles")
 
         form = ttk.Frame(offers)
         form.pack(fill="x")
         self.fields = {}
-        labels = (("weeks", "المدة بالأسابيع"), ("company", "اسم الشركة"), ("title", "اسم التدريب"),
-                  ("capacity", "إجمالي المقاعد"), ("min_gpa", "أقل معدل من 4"), ("start_date", "تاريخ البداية YYYY-MM-DD"))
+        labels = (("weeks", "Duration (weeks)"), ("company", "Company Name"), ("title", "Internship Title"),
+                  ("capacity", "Total Seats"), ("min_gpa", "Minimum GPA (0-4)"), ("start_date", "Start Date (YYYY-MM-DD)"))
         for index, (key, label) in enumerate(labels):
             row, column = divmod(index, 3)
             form.columnconfigure(column, weight=1)
-            ttk.Label(form, text=label).grid(row=row * 2, column=column, sticky="e", padx=4)
+            ttk.Label(form, text=label).grid(row=row * 2, column=column, sticky="w", padx=4)
             if key == "company":
-                entry = ttk.Combobox(form, justify="right")
+                entry = ttk.Combobox(form, justify="left")
             else:
-                entry = ttk.Entry(form, justify="right")
+                entry = ttk.Entry(form, justify="left")
             entry.grid(row=row * 2 + 1, column=column, sticky="ew", padx=4, pady=(0, 5))
             self.fields[key] = entry
-        ttk.Label(form, text="وصف التدريب").grid(row=4, column=2, sticky="e", padx=4)
-        self.fields["description"] = ttk.Entry(form, justify="right")
+        ttk.Label(form, text="Description").grid(row=4, column=0, sticky="w", padx=4)
+        self.fields["description"] = ttk.Entry(form, justify="left")
         self.fields["description"].grid(row=5, column=0, columnspan=3, sticky="ew", padx=4)
         actions = ttk.Frame(offers)
         actions.pack(fill="x", pady=5)
-        self.save_button = ttk.Button(actions, text="إضافة الفرصة", command=self.save_offer)
-        self.save_button.pack(side="right")
-        ttk.Button(actions, text="فرصة جديدة", command=self.clear_offer).pack(side="right", padx=6)
-        self.offers = make_table(offers, "اختر فرصة لتعديلها", (
-            ("seats", "المقاعد المتاحة"), ("weeks", "الأسابيع"), ("company", "الشركة"), ("title", "التدريب")
+        self.save_button = ttk.Button(actions, text="Add Internship", command=self.save_offer)
+        self.save_button.pack(side="left")
+        ttk.Button(actions, text="New Internship", command=self.clear_offer).pack(side="left", padx=6)
+        self.offers = make_table(offers, "Select an Internship to Edit", (
+            ("seats", "Available Seats"), ("weeks", "Weeks"), ("company", "Company"), ("title", "Internship")
         ))
         self.offers.bind("<<TreeviewSelect>>", self.load_offer)
 
         form = ttk.Frame(companies)
         form.pack(fill="x")
-        ttk.Label(form, text="اسم الشركة").pack(side="right")
-        self.company_name = ttk.Entry(form, justify="right", width=32)
-        self.company_name.pack(side="right", padx=6)
-        ttk.Button(form, text="إضافة شركة", command=self.save_company).pack(side="right")
-        self.companies = make_table(companies, "الشركات المسجلة", (("name", "اسم الشركة"),))
+        ttk.Label(form, text="Company Name").pack(side="left")
+        self.company_name = ttk.Entry(form, justify="left", width=32)
+        self.company_name.pack(side="left", padx=6)
+        ttk.Button(form, text="Add Company", command=self.save_company).pack(side="left")
+        self.companies = make_table(companies, "Registered Companies", (("name", "Company Name"),))
 
-        self.students = make_table(students, "اختر الطالب لتحديث بياناته", (
-            ("gpa", "المعدل من 4"), ("name", "اسم الطالب"), ("email", "البريد الإلكتروني")
+        self.students = make_table(students, "Select a Student to Edit", (
+            ("gpa", "GPA (0-4)"), ("name", "Student Name"), ("email", "Email")
         ))
         self.students.bind("<<TreeviewSelect>>", self.load_student)
         form = ttk.Frame(students)
         form.pack(fill="x", pady=8)
-        ttk.Label(form, text="اسم الطالب").pack(side="right")
-        self.student_name = ttk.Entry(form, justify="right", width=28)
-        self.student_name.pack(side="right", padx=6)
-        ttk.Label(form, text="المعدل من 4").pack(side="right")
+        ttk.Label(form, text="Student Name").pack(side="left")
+        self.student_name = ttk.Entry(form, justify="left", width=28)
+        self.student_name.pack(side="left", padx=6)
+        ttk.Label(form, text="GPA (0-4)").pack(side="left")
         self.gpa = ttk.Entry(form, width=8)
-        self.gpa.pack(side="right", padx=6)
-        ttk.Button(form, text="حفظ بيانات الطالب", command=self.save_student).pack(side="right")
+        self.gpa.pack(side="left", padx=6)
+        ttk.Button(form, text="Save Student Profile", command=self.save_student).pack(side="left")
         self.offer_rows = {}
 
     def refresh_tab(self, tab):
@@ -80,7 +80,7 @@ class CatalogTabs:
             elif tab == 3:
                 self.refresh_students()
         except sqlite3.Error:
-            self.message.config(text="تعذّر تحميل بيانات الشركات والطلاب والفرص.")
+            self.message.config(text="Could not load companies, profiles or internships.")
 
     def refresh_offers(self):
         self.offer_rows = {str(row["id"]): row for row in catalog.list_offers()}
@@ -108,7 +108,7 @@ class CatalogTabs:
             self.offers.selection_remove(*selected)
         for entry in self.fields.values():
             entry.delete(0, tk.END)
-        self.save_button.config(text="إضافة الفرصة")
+        self.save_button.config(text="Add Internship")
 
     def load_offer(self, event=None):
         selected = self.offers.selection()
@@ -120,7 +120,7 @@ class CatalogTabs:
             entry.delete(0, tk.END)
             if row[key] is not None:
                 entry.insert(0, row[key])
-        self.save_button.config(text="حفظ تعديل الفرصة")
+        self.save_button.config(text="Save Internship Changes")
 
     def save_offer(self):
         selected = self.offers.selection()
@@ -131,11 +131,11 @@ class CatalogTabs:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ الفرصة.")
+            self.message.config(text="Could not save the internship.")
             return
         self.clear_offer()
         self.refresh_tab(1)
-        self.message.config(text="تم حفظ فرصة التدريب.")
+        self.message.config(text="Internship saved.")
 
     def save_company(self):
         try:
@@ -144,11 +144,11 @@ class CatalogTabs:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ الشركة.")
+            self.message.config(text="Could not save the company.")
             return
         self.company_name.delete(0, tk.END)
         self.refresh_tab(2)
-        self.message.config(text="تم تسجيل الشركة.")
+        self.message.config(text="Company added.")
 
     def load_student(self, event=None):
         selected = self.students.selection()
@@ -160,7 +160,7 @@ class CatalogTabs:
     def save_student(self):
         selected = self.students.selection()
         if not selected:
-            self.message.config(text="اختر الطالب أولًا.")
+            self.message.config(text="Select a student first.")
             return
         try:
             services.save_student_profile(selected[0], self.student_name.get(), self.gpa.get())
@@ -168,7 +168,7 @@ class CatalogTabs:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ بيانات الطالب.")
+            self.message.config(text="Could not save the student profile.")
             return
         self.refresh_tab(3)
-        self.message.config(text="تم حفظ بيانات الطالب.")
+        self.message.config(text="Student profile saved.")

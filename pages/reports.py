@@ -14,17 +14,17 @@ class ReportsPage(ttk.Frame):
         self.message = message
         actions = ttk.Frame(self)
         actions.pack(fill="x")
-        ttk.Button(actions, text="تحديث التقارير", command=self.refresh).pack(side="right")
-        self.export_button = ttk.Button(actions, text="حفظ تقرير المقاعد CSV", command=self.export_seats,
+        ttk.Button(actions, text="Refresh Reports", command=self.refresh).pack(side="left")
+        self.export_button = ttk.Button(actions, text="Export Seat Report to CSV", command=self.export_seats,
                                         state="disabled")
-        self.export_button.pack(side="right", padx=6)
-        self.statuses = make_table(self, "عدد الطلبات حسب الحالة", (
-            ("count", "عدد الطلبات"), ("status", "حالة الطلب")
+        self.export_button.pack(side="left", padx=6)
+        self.statuses = make_table(self, "Applications by Status", (
+            ("count", "Applications"), ("status", "Application Status")
         ))
         self.statuses.configure(height=3)
-        self.seats = make_table(self, "المقاعد لكل فرصة تدريب", (
-            ("remaining", "المتبقي"), ("accepted", "المقبولون"), ("capacity", "إجمالي المقاعد"),
-            ("company", "الشركة"), ("title", "التدريب"), ("id", "رقم الفرصة")
+        self.seats = make_table(self, "Seats by Internship", (
+            ("remaining", "Remaining"), ("accepted", "Accepted"), ("capacity", "Total Seats"),
+            ("company", "Company"), ("title", "Internship"), ("id", "Internship ID")
         ))
         self.seats.column("id", width=75, stretch=False)
 
@@ -33,7 +33,7 @@ class ReportsPage(ttk.Frame):
             counts, offers = placements.admin_reports()
         except sqlite3.Error:
             self.export_button.configure(state="disabled")
-            self.message.config(text="تعذّر تحميل التقارير. اضغط تحديث التقارير للمحاولة مرة أخرى.")
+            self.message.config(text="Could not load reports. Click Refresh Reports to try again.")
             return
 
         self.statuses.delete(*self.statuses.get_children())
@@ -42,15 +42,15 @@ class ReportsPage(ttk.Frame):
         self.seats.delete(*self.seats.get_children())
         for offer_id, title, company, capacity, accepted, remaining in offers:
             if capacity is None:
-                capacity = remaining = "غير محدد"
+                capacity = remaining = "Not specified"
             self.seats.insert("", "end", iid=str(offer_id),
                               values=(remaining, accepted, capacity, company, title, offer_id))
-        self.message.config(text="" if offers else "لا توجد فرص تدريب مسجلة.")
+        self.message.config(text="" if offers else "No internships registered.")
         self.export_button.configure(state="normal")
 
     def export_seats(self):
         filename = filedialog.asksaveasfilename(
-            parent=self, title="حفظ تقرير المقاعد", initialfile="تقرير المقاعد.csv",
+            parent=self, title="Save Seat Report", initialfile="seat-report.csv",
             defaultextension=".csv", filetypes=[("CSV", "*.csv")]
         )
         if not filename:
@@ -69,6 +69,6 @@ class ReportsPage(ttk.Frame):
                         writer.writerow([self.seats.set(row, col) for col in columns])
                 temporary.replace(target)
         except OSError:
-            self.message.config(text="تعذّر حفظ التقرير. اختَر مكانًا متاحًا وتأكد إن الملف مغلق.")
+            self.message.config(text="Could not save the report. Choose a writable folder and close the file.")
             return
-        self.message.config(text="تم حفظ تقرير المقاعد في " + target.name)
+        self.message.config(text="Seat report saved to " + target.name)

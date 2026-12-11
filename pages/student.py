@@ -13,35 +13,37 @@ class StudentPage:
 
         header = tk.Frame(parent, bg="white")
         header.pack(fill="x")
-        ttk.Button(header, text="تسجيل الخروج", command=logout).pack(side="left")
+        ttk.Button(header, text="Sign Out", command=logout).pack(side="right")
         tk.Label(
-            header, text="صفحة الطالب", bg="white", fg="#18344b",
+            header, text="Student Dashboard", bg="white", fg="#18344b",
             font=("Arial", 20, "bold")
-        ).pack(side="right")
+        ).pack(side="left")
         self.profile = tk.Label(parent, text=email, bg="white")
-        self.profile.pack(anchor="e")
+        self.profile.pack(anchor="w")
 
-        self.offers = make_table(parent, "فرص التدريب المتاحة", (
-            ("seats", "المقاعد المتاحة"), ("min_gpa", "أقل معدل"), ("weeks", "الأسابيع"),
-            ("company", "الشركة"), ("title", "التدريب")
+        self.offers = make_table(parent, "Available Internships", (
+            ("seats", "Available Seats"), ("min_gpa", "Minimum GPA"), ("weeks", "Weeks"),
+            ("company", "Company"), ("title", "Internship")
         ))
         self.offers.column("seats", width=95)
         self.offers.column("min_gpa", width=85)
         self.offers.column("weeks", width=75)
+        self.offers.configure(displaycolumns=("title", "company", "weeks", "min_gpa", "seats"))
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=4)
-        ttk.Button(actions, text="قدّم على الفرصة المحددة", command=self.apply).pack(side="right")
-        ttk.Button(actions, text="تفاصيل الفرصة", command=self.details).pack(side="right", padx=6)
-        ttk.Button(actions, text="تحديث", command=self.refresh).pack(side="left")
+        ttk.Button(actions, text="Apply for Selected Internship", command=self.apply).pack(side="left")
+        ttk.Button(actions, text="Internship Details", command=self.details).pack(side="left", padx=6)
+        ttk.Button(actions, text="Refresh", command=self.refresh).pack(side="right")
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
-        self.message.pack(anchor="e")
-        self.applications = make_table(parent, "طلباتي", (
-            ("grade", "الدرجة من 100"), ("training", "حالة التدريب"),
-            ("status", "حالة الطلب"), ("company", "الشركة"), ("title", "التدريب")
+        self.message.pack(anchor="w")
+        self.applications = make_table(parent, "My Applications", (
+            ("grade", "Grade / 100"), ("training", "Training Status"),
+            ("status", "Application Status"), ("company", "Company"), ("title", "Internship")
         ))
         self.applications.column("grade", width=90)
         self.applications.column("status", width=95)
         self.applications.column("training", width=105)
+        self.applications.configure(displaycolumns=("title", "company", "status", "training", "grade"))
         self.last_applications = []
         self.refresh()
         self.timer = self.applications.after(3000, self.check_decisions)
@@ -53,7 +55,7 @@ class StudentPage:
             self.applications.delete(*self.applications.get_children())
             for title, company, status, training, grade in rows:
                 self.applications.insert("", "end", values=(
-                    "—" if grade is None else grade, training if status == "مقبول" else "—",
+                    "—" if grade is None else grade, training if status == "Accepted" else "—",
                     status, company, title
                 ))
             self.last_applications = rows
@@ -75,12 +77,12 @@ class StudentPage:
             profiles = catalog.student_profiles(self.email)
             self.load_applications()
         except sqlite3.Error:
-            self.message.config(text="تعذّر تحميل البيانات. اضغط تحديث للمحاولة مرة أخرى.")
+            self.message.config(text="Could not load your data. Click Refresh to try again.")
             return
 
         if profiles:
             email, name, gpa = profiles[0]
-            self.profile.config(text=f"{name or 'الاسم غير مسجّل'}  |  {email}  |  المعدل: {gpa if gpa is not None else 'غير مسجّل'}")
+            self.profile.config(text=f"{name or 'Name not provided'}  |  {email}  |  GPA: {gpa if gpa is not None else 'Not provided'}")
         self.offers.delete(*self.offers.get_children())
         self.offer_rows = {str(row["id"]): row for row in offers}
         for key, row in self.offer_rows.items():
@@ -90,24 +92,24 @@ class StudentPage:
             ))
 
         if not notice and not offers:
-            notice = "لا توجد فرص أخرى متاحة للتقديم حاليًا."
+            notice = "There are no other internships available to apply for."
         self.message.config(text=notice)
 
     def details(self):
         selected = self.offers.selection()
         if not selected:
-            self.message.config(text="اختَر فرصة من الجدول الأول.")
+            self.message.config(text="Select an available internship first.")
             return
         row = self.offer_rows[selected[0]]
         messagebox.showinfo(row["title"], "\n".join((
-            row["company"], row["description"] or "لم يُسجّل وصف للتدريب.",
-            "تاريخ البداية: " + (row["start_date"] or "غير محدد")
+            row["company"], row["description"] or "No description provided.",
+            "Start date: " + (row["start_date"] or "Not specified")
         )), parent=self.offers.winfo_toplevel())
 
     def apply(self):
         selected = self.offers.selection()
         if not selected:
-            self.message.config(text="اختَر فرصة من الجدول الأول.")
+            self.message.config(text="Select an available internship first.")
             return
         try:
             submitted = services.submit_application(self.email, int(selected[0]))
@@ -115,9 +117,9 @@ class StudentPage:
             self.refresh(str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ الطلب. حاول مرة أخرى.")
+            self.message.config(text="Could not save your application. Please try again.")
             return
         if submitted:
-            self.refresh("تم تقديم طلبك. تقدر تتابع حالته في جدول طلباتي.")
+            self.refresh("Application submitted. Check its status in My Applications.")
         else:
-            self.refresh("الفرصة لم تعد متاحة للتقديم.")
+            self.refresh("This internship is no longer available to apply for.")

@@ -1,8 +1,22 @@
 import hashlib
 import hmac
+import secrets
 from contextlib import closing
 
 from data.database import connect_db, prepare_database
+
+
+def create_student(email, name, gpa, password):
+    prepare_database()
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 600000)
+    stored = f"pbkdf2_sha256$600000${salt.hex()}${digest.hex()}"
+    with closing(connect_db()) as db, db:
+        result = db.execute("""
+            INSERT INTO users (email, role, full_name, gpa, password_hash)
+            VALUES (?, 'student', ?, ?, ?) ON CONFLICT(email) DO NOTHING
+        """, (email, name, gpa, stored))
+        return result.rowcount == 1
 
 
 def get_login_role(email, password):

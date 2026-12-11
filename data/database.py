@@ -29,24 +29,28 @@ def connect_db():
 
 def prepare_database():
     with closing(connect_db()) as db, db:
-        if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+        if db.execute("PRAGMA user_version").fetchone()[0] == 3:
             return
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 2:
+        if version == 3:
             return
-        if version not in (0, 1):
+        if version not in (0, 1, 2):
             raise sqlite3.DatabaseError("Unsupported database version")
-        # Seed only a genuinely new database. Older installations keep their own records.
+        # Existing installations get the sample directory, but keep their application history.
         fresh = version == 0 and not db.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
         ).fetchone()
         if version == 0:
             prepare_users_and_applications(db)
-        prepare_catalog(db)
-        if fresh:
-            seed_demo_data(db)
-        db.execute("PRAGMA user_version = 2")
+        if version < 2:
+            prepare_catalog(db)
+        else:
+            db.execute("DROP VIEW IF EXISTS internship_catalog")
+            prepare_applications(db, rebuild=True)
+        create_catalog_view(db)
+        seed_demo_data(db, fresh)
+        db.execute("PRAGMA user_version = 3")
 
 
 def prepare_users_and_applications(db):
@@ -75,20 +79,20 @@ def prepare_users_and_applications(db):
         db.executemany(
             "INSERT INTO internships (title, company, weeks) VALUES (?, ?, ?)",
             [
-                ("تحليل البيانات", "شركة أفق", 6),
-                ("تطوير تطبيقات بايثون", "شركة نواة", 8),
-                ("اختبار البرمجيات", "شركة مدار", 4),
+                ("Data Analytics", "Horizon Analytics", 6),
+                ("Python Application Development", "Core Software", 8),
+                ("Software Testing", "Orbit Quality", 4),
             ],
         )
     prepare_applications(db)
 
 
-def prepare_applications(db):
+def prepare_applications(db, rebuild=False):
     old_columns = [row[1] for row in db.execute("PRAGMA table_info(applications)")]
     links = {
         (row[3], row[2]) for row in db.execute("PRAGMA foreign_key_list(applications)")
     }
-    if links == {("student_email", "users"), ("supervisor_email", "users"), ("internship_id", "internships")}:
+    if not rebuild and links == {("student_email", "users"), ("supervisor_email", "users"), ("internship_id", "internships")}:
         return
     if old_columns:
         # SQLite requires rebuilding this table to add foreign keys to existing columns.
@@ -97,11 +101,11 @@ def prepare_applications(db):
         CREATE TABLE applications (
             student_email TEXT NOT NULL REFERENCES users(email),
             internship_id INTEGER NOT NULL REFERENCES internships(id),
-            status TEXT NOT NULL DEFAULT 'قيد المراجعة'
-                CHECK (status IN ('قيد المراجعة', 'مقبول', 'مرفوض')),
+            status TEXT NOT NULL DEFAULT 'Pending'
+                CHECK (status IN ('Pending', 'Accepted', 'Rejected')),
             supervisor_email TEXT REFERENCES users(email),
-            training_status TEXT NOT NULL DEFAULT 'لم يبدأ'
-                CHECK (training_status IN ('لم يبدأ', 'قيد التدريب', 'مكتمل')),
+            training_status TEXT NOT NULL DEFAULT 'Not started'
+                CHECK (training_status IN ('Not started', 'In progress', 'Completed')),
             grade REAL CHECK (grade BETWEEN 0 AND 100),
             PRIMARY KEY (student_email, internship_id)
         )
@@ -122,7 +126,16 @@ def prepare_applications(db):
         """)
     fields = ("student_email", "internship_id", "status", "supervisor_email", "training_status", "grade")
     columns = ", ".join(["rowid"] + [name for name in fields if name in old_columns])
-    db.execute(f"INSERT INTO applications ({columns}) SELECT {columns} FROM previous_applications")
+    # Translate stored states while copying the rows into the new constrained table.
+    expressions = {
+        "status": """CASE status WHEN 'قيد المراجعة' THEN 'Pending' WHEN 'مقبول' THEN 'Accepted'
+                    WHEN 'مرفوض' THEN 'Rejected' ELSE status END""",
+        "training_status": """CASE training_status WHEN 'لم يبدأ' THEN 'Not started'
+                    WHEN 'قيد التدريب' THEN 'In progress' WHEN 'مكتمل' THEN 'Completed'
+                    ELSE training_status END""",
+    }
+    values = ", ".join(["rowid"] + [expressions.get(name, name) for name in fields if name in old_columns])
+    db.execute(f"INSERT INTO applications ({columns}) SELECT {values} FROM previous_applications")
     db.execute("DROP TABLE previous_applications")
 
 
@@ -158,11 +171,14 @@ def prepare_catalog(db):
     # SQLite retargets child keys on rename. Relink the applications before dropping the old parent.
     prepare_applications(db)
     db.execute("DROP TABLE previous_internships")
+
+
+def create_catalog_view(db):
     db.execute("""
         CREATE VIEW internship_catalog AS
         SELECT i.id, i.title, c.name AS company, i.weeks, i.is_open,
                i.description, i.min_gpa, i.capacity, i.start_date,
                i.capacity - (SELECT COUNT(*) FROM applications AS a
-                             WHERE a.internship_id = i.id AND a.status = 'مقبول') AS available_seats
+                             WHERE a.internship_id = i.id AND a.status = 'Accepted') AS available_seats
         FROM internships AS i JOIN companies AS c ON c.id = i.company_id
     """)

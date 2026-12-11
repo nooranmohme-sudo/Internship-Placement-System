@@ -4,8 +4,8 @@ from business_logic.services import decide_application, submit_application
 from data import catalog
 from data.database import connect_db, prepare_database
 
-TRAINING_STATES = ("لم يبدأ", "قيد التدريب", "مكتمل")
-APPLICATION_STATUSES = ("قيد المراجعة", "مقبول", "مرفوض")
+TRAINING_STATES = ("Not started", "In progress", "Completed")
+APPLICATION_STATUSES = ("Pending", "Accepted", "Rejected")
 
 
 def available_internships(email):
@@ -52,7 +52,7 @@ def admin_reports():
             SELECT i.id, i.title, i.company, i.capacity, COUNT(a.student_email) AS accepted,
                    i.capacity - COUNT(a.student_email) AS remaining
             FROM internship_catalog AS i
-            LEFT JOIN applications AS a ON a.internship_id = i.id AND a.status = 'مقبول'
+            LEFT JOIN applications AS a ON a.internship_id = i.id AND a.status = 'Accepted'
             GROUP BY i.id
             ORDER BY i.id
         """).fetchall()
@@ -67,10 +67,10 @@ def assign_supervisor(student_email, internship_id, supervisor_email):
               AND password_hash IS NOT NULL
         """, (supervisor_email,)).fetchone()
         if supervisor is None:
-            raise ValueError("اختَر مشرفًا من القائمة.")
+            raise ValueError("Choose a supervisor from the list.")
         result = db.execute("""
             UPDATE applications SET supervisor_email = ?
-            WHERE student_email = ? AND internship_id = ? AND status = 'مقبول'
+            WHERE student_email = ? AND internship_id = ? AND status = 'Accepted'
         """, (supervisor[0], student_email, internship_id))
         return result.rowcount == 1
 
@@ -82,7 +82,7 @@ def assigned_students(supervisor_email):
                    COALESCE(u.full_name, '—')
             FROM applications AS a JOIN internship_catalog AS i ON i.id = a.internship_id
             JOIN users AS u ON u.email = a.student_email
-            WHERE a.supervisor_email = ? AND a.status = 'مقبول'
+            WHERE a.supervisor_email = ? AND a.status = 'Accepted'
             ORDER BY a.student_email, a.internship_id
         """, (supervisor_email,)).fetchall()
 
@@ -90,21 +90,21 @@ def assigned_students(supervisor_email):
 def save_evaluation(supervisor_email, student_email, internship_id, training_status, grade,
                     previous_evaluation=None):
     if training_status not in TRAINING_STATES:
-        raise ValueError("اختَر حالة التدريب.")
+        raise ValueError("Select a valid training status.")
     if grade is None or str(grade).strip() == "":
         grade = None
     else:
         try:
             grade = float(grade)
         except (TypeError, ValueError):
-            raise ValueError("اكتب درجة رقمية من 0 إلى 100.")
+            raise ValueError("Enter a numeric grade from 0 to 100.")
         if not 0 <= grade <= 100:
-            raise ValueError("الدرجة لازم تكون بين 0 و100.")
+            raise ValueError("Grade must be between 0 and 100.")
 
     query = """
         UPDATE applications SET training_status = ?, grade = ?
         WHERE student_email = ? AND internship_id = ?
-          AND supervisor_email = ? AND status = 'مقبول'
+          AND supervisor_email = ? AND status = 'Accepted'
     """
     params = (training_status, grade, student_email, internship_id, supervisor_email)
     if previous_evaluation is not None:

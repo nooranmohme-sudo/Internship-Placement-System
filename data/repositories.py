@@ -29,14 +29,14 @@ def insert_application(db, email, internship_id):
 def pending_offer(db, email, internship_id):
     return db.execute("""
         SELECT i.available_seats FROM applications AS a JOIN internship_catalog AS i ON i.id = a.internship_id
-        WHERE a.student_email = ? AND i.id = ? AND a.status = 'قيد المراجعة'
+        WHERE a.student_email = ? AND i.id = ? AND a.status = 'Pending'
     """, (email, internship_id)).fetchone()
 
 
 def accepted_training(db, email):
     return db.execute("""
         SELECT i.title FROM applications AS a JOIN internships AS i ON i.id = a.internship_id
-        WHERE a.student_email = ? COLLATE NOCASE AND a.status = 'مقبول'
+        WHERE a.student_email = ? COLLATE NOCASE AND a.status = 'Accepted'
         ORDER BY i.id LIMIT 1
     """, (email,)).fetchone()
 
@@ -44,12 +44,12 @@ def accepted_training(db, email):
 def update_decision(db, email, internship_id, decision):
     return db.execute("""
         UPDATE applications SET status = ?
-        WHERE student_email = ? AND internship_id = ? AND status = 'قيد المراجعة'
+        WHERE student_email = ? AND internship_id = ? AND status = 'Pending'
     """, (decision, email, internship_id)).rowcount == 1
 
 
 def accepted_count(db, offer_id):
-    return db.execute("SELECT COUNT(*) FROM applications WHERE internship_id = ? AND status = 'مقبول'",
+    return db.execute("SELECT COUNT(*) FROM applications WHERE internship_id = ? AND status = 'Accepted'",
                       (offer_id,)).fetchone()[0]
 
 

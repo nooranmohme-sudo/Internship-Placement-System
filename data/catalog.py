@@ -14,11 +14,11 @@ def list_companies():
 def add_company(name):
     name = name.strip()
     if not name:
-        raise ValueError("اكتب اسم الشركة.")
+        raise ValueError("Enter a company name.")
     with closing(connect_db()) as db, db:
         result = db.execute("INSERT INTO companies (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (name,))
         if result.rowcount == 0:
-            raise ValueError("الشركة مسجلة بالفعل.")
+            raise ValueError("This company is already registered.")
 
 
 def list_offers(student_email=None):

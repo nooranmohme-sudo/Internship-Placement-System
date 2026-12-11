@@ -1,32 +1,78 @@
-def seed_demo_data(db):
-    """Populate the initial catalog and applications inside the setup transaction."""
+# Stable fictional records keep the same students and companies across restarts.
+STUDENTS = (
+    ("student@example.com", "Nour Ahmed", "نور أحمد", 3.6),
+    ("salma@example.com", "Salma Ahmed", "سلمى أحمد", 3.8),
+    ("omar@example.com", "Omar Hassan", "عمر حسن", 3.2),
+    ("mariam@example.com", "Mariam Ali", "مريم علي", 2.9),
+    ("youssef@example.com", "Youssef Mahmoud", "يوسف محمود", 2.6),
+    ("lina@example.com", "Lina Brooks", None, 3.45),
+    ("adam@example.com", "Adam Reed", None, 3.1),
+    ("maya@example.com", "Maya Chen", None, 3.95),
+    ("leo@example.com", "Leo Carter", None, 2.85),
+    ("sara@example.com", "Sara James", None, 3.35),
+)
+
+# The first three companies and internships also existed in the Arabic demo.
+COMPANIES = (
+    ("Horizon Analytics", "شركة أفق"), ("Core Software", "شركة نواة"),
+    ("Orbit Quality", "شركة مدار"), ("Cedar Networks", None), ("Juniper Design", None),
+    ("Brightfield Energy", None), ("Maple Robotics", None), ("Harbor Logistics", None),
+    ("Willow Finance", None), ("Silverline Media", None),
+)
+
+OFFERS = (
+    ("Horizon Analytics", "Data Analytics", "تحليل البيانات", 4, 3.0, "2026-06-01",
+     "Analyze sales data and prepare weekly reports.", "تحليل بيانات المبيعات وإعداد تقارير أسبوعية."),
+    ("Core Software", "Python Application Development", "تطوير تطبيقات بايثون", 3, 2.8, "2027-02-01",
+     "Build desktop applications in Python.", "بناء تطبيقات مكتبية صغيرة باستخدام بايثون."),
+    ("Orbit Quality", "Software Testing", "اختبار البرمجيات", 2, 2.5, "2026-07-01",
+     "Write test cases and document results.", "كتابة حالات اختبار وتوثيق نتائجها."),
+)
+
+
+def seed_demo_data(db, fresh):
+    for email, name, old_name, gpa in STUDENTS:
+        db.execute("""
+            INSERT INTO users (email, role, full_name, gpa) VALUES (?, 'student', ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                full_name = CASE WHEN trim(coalesce(full_name, '')) = '' OR full_name = ?
+                                 THEN excluded.full_name ELSE full_name END,
+                gpa = coalesce(gpa, excluded.gpa)
+            WHERE users.role = 'student'
+        """, (email, name, gpa, old_name))
+
+    for name, old_name in COMPANIES:
+        # Keep the original company ID when possible, including its internship links.
+        db.execute("UPDATE OR IGNORE companies SET name=? WHERE name=?", (name, old_name))
+        db.execute("INSERT INTO companies (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (name,))
+        if old_name:
+            db.execute("""UPDATE internships SET company_id = (SELECT id FROM companies WHERE name=?)
+                          WHERE company_id = (SELECT id FROM companies WHERE name=?)""", (name, old_name))
+            db.execute("DELETE FROM companies WHERE name=?", (old_name,))
+
+    for company, title, old_title, seats, minimum, start, description, old_description in OFFERS:
+        db.execute("""
+            UPDATE internships SET title=?, min_gpa=coalesce(min_gpa, ?),
+                capacity=coalesce(capacity, max(?, (SELECT count(*) FROM applications
+                    WHERE internship_id=internships.id AND status='Accepted'))),
+                start_date=coalesce(start_date, ?),
+                description=CASE WHEN description IN ('', ?) THEN ? ELSE description END
+            WHERE title IN (?, ?) AND company_id=(SELECT id FROM companies WHERE name=?)
+        """, (title, minimum, seats, start, old_description, description, old_title, title, company))
+
+    if not fresh:
+        return
     student = "student@example.com"
     supervisor = "supervisor@example.com"
-    db.execute("UPDATE users SET full_name = ?, gpa = ? WHERE email = ?",
-               ("نور أحمد", 3.6, student))
-    db.executemany("INSERT INTO users (email, role, full_name, gpa) VALUES (?, 'student', ?, ?)", [
-        ("salma@example.com", "سلمى أحمد", 3.8),
-        ("omar@example.com", "عمر حسن", 3.2),
-        ("mariam@example.com", "مريم علي", 2.9),
-        ("youssef@example.com", "يوسف محمود", 2.6),
-    ])
-    db.executemany("""
-        UPDATE internships SET capacity = ?, min_gpa = ?, description = ?, start_date = ?
-        WHERE id = ?
-    """, [
-        (4, 3.0, "تحليل بيانات المبيعات وإعداد تقارير أسبوعية.", "2026-06-01", 1),
-        (3, 2.8, "بناء تطبيقات مكتبية صغيرة باستخدام بايثون.", "2027-02-01", 2),
-        (2, 2.5, "كتابة حالات اختبار وتوثيق نتائجها.", "2026-07-01", 3),
-    ])
     db.executemany("""
         INSERT INTO applications (student_email, internship_id, status, supervisor_email, training_status, grade)
         VALUES (?, ?, ?, ?, ?, ?)
     """, [
-        (student, 1, "مقبول", supervisor, "مكتمل", 92),
-        ("youssef@example.com", 3, "مقبول", supervisor, "مكتمل", 85),
-        ("mariam@example.com", 3, "مقبول", supervisor, "قيد التدريب", None),
-        ("salma@example.com", 2, "قيد المراجعة", None, "لم يبدأ", None),
-        ("omar@example.com", 2, "قيد المراجعة", None, "لم يبدأ", None),
-        ("salma@example.com", 1, "مرفوض", None, "لم يبدأ", None),
-        ("omar@example.com", 3, "مرفوض", None, "لم يبدأ", None),
+        (student, 1, "Accepted", supervisor, "Completed", 92),
+        ("youssef@example.com", 3, "Accepted", supervisor, "Completed", 85),
+        ("mariam@example.com", 3, "Accepted", supervisor, "In progress", None),
+        ("salma@example.com", 2, "Pending", None, "Not started", None),
+        ("omar@example.com", 2, "Pending", None, "Not started", None),
+        ("salma@example.com", 1, "Rejected", None, "Not started", None),
+        ("omar@example.com", 3, "Rejected", None, "Not started", None),
     ])

@@ -14,39 +14,39 @@ class AdminPage:
     def __init__(self, parent, email, logout):
         header = tk.Frame(parent, bg="white")
         header.pack(fill="x")
-        ttk.Button(header, text="تسجيل الخروج", command=logout).pack(side="left")
+        ttk.Button(header, text="Sign Out", command=logout).pack(side="right")
         tk.Label(
-            header, text="صفحة المسؤول", bg="white", fg="#18344b",
+            header, text="Admin Dashboard", bg="white", fg="#18344b",
             font=("Arial", 20, "bold")
-        ).pack(side="right")
-        tk.Label(parent, text=email, bg="white").pack(anchor="e")
+        ).pack(side="left")
+        tk.Label(parent, text=email, bg="white").pack(anchor="w")
 
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
-        self.message.pack(side="bottom", anchor="e", pady=4)
+        self.message.pack(side="bottom", anchor="w", pady=4)
         notebook = ttk.Notebook(parent)
         notebook.pack(fill="both", expand=True)
         parent = ttk.Frame(notebook, padding=8)
-        notebook.add(parent, text="طلبات الطلاب")
+        notebook.add(parent, text="Student Applications")
         self.catalog = CatalogTabs(notebook, self.message)
         self.reports = ReportsPage(notebook, self.message)
-        notebook.add(self.reports, text="التقارير والإحصائيات")
+        notebook.add(self.reports, text="Reports and Statistics")
 
         filters = ttk.Frame(parent)
         filters.pack(fill="x")
-        ttk.Label(filters, text="اسم الطالب أو الإيميل").pack(side="right")
+        ttk.Label(filters, text="Student name or email").pack(side="left")
         self.search_text = tk.StringVar(master=filters)
-        ttk.Entry(filters, textvariable=self.search_text, justify="right", width=26).pack(side="right", padx=6)
-        ttk.Label(filters, text="حالة الطلب").pack(side="right")
+        ttk.Entry(filters, textvariable=self.search_text, justify="left", width=26).pack(side="left", padx=6)
+        ttk.Label(filters, text="Application Status").pack(side="left")
         self.status_filter = ttk.Combobox(filters, state="readonly", width=14,
-                                         values=("كل الحالات",) + placements.APPLICATION_STATUSES)
+                                         values=("All statuses",) + placements.APPLICATION_STATUSES)
         self.status_filter.current(0)
-        self.status_filter.pack(side="right", padx=6)
-        ttk.Button(filters, text="مسح البحث والفلتر", command=self.clear_filters).pack(side="left")
+        self.status_filter.pack(side="left", padx=6)
+        ttk.Button(filters, text="Clear filters", command=self.clear_filters).pack(side="right")
 
-        self.requests = make_table(parent, "طلبات الطلاب", (
-            ("internship_id", "رقم الفرصة"), ("status", "الحالة"), ("company", "الشركة"),
-            ("title", "التدريب"), ("email", "بريد الطالب"), ("supervisor", "المشرف المعيّن"),
-            ("name", "اسم الطالب"), ("gpa", "المعدل")
+        self.requests = make_table(parent, "Student Applications", (
+            ("internship_id", "Internship ID"), ("status", "Status"), ("company", "Company"),
+            ("title", "Internship"), ("email", "Student Email"), ("supervisor", "Assigned Supervisor"),
+            ("name", "Student Name"), ("gpa", "GPA")
         ))
         self.requests.column("internship_id", width=70, stretch=False)
         self.requests.column("email", width=195)
@@ -55,18 +55,18 @@ class AdminPage:
         self.requests.column("gpa", width=60)
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=(8, 0))
-        ttk.Button(actions, text="قبول الطلب", command=lambda: self.decide("مقبول")).pack(side="right")
-        ttk.Button(actions, text="رفض الطلب", command=lambda: self.decide("مرفوض")).pack(side="right", padx=6)
-        ttk.Button(actions, text="تحديث الطلبات", command=self.refresh).pack(side="left")
+        ttk.Button(actions, text="Accept Application", command=lambda: self.decide("Accepted")).pack(side="left")
+        ttk.Button(actions, text="Reject Application", command=lambda: self.decide("Rejected")).pack(side="left", padx=6)
+        ttk.Button(actions, text="Refresh Applications", command=self.refresh).pack(side="right")
         assignment = tk.Frame(parent, bg="white")
         assignment.pack(fill="x", pady=(8, 0))
-        ttk.Label(assignment, text="مشرف الطلب المقبول").pack(side="right")
+        ttk.Label(assignment, text="Supervisor for accepted application").pack(side="left")
         supervisors = supervisor_emails()
         self.supervisor = ttk.Combobox(assignment, values=supervisors, state="readonly", width=28)
-        self.supervisor.pack(side="right", padx=6)
+        self.supervisor.pack(side="left", padx=6)
         if len(supervisors) == 1:
             self.supervisor.current(0)
-        ttk.Button(assignment, text="تعيين المشرف", command=self.assign).pack(side="right")
+        ttk.Button(assignment, text="Assign Supervisor", command=self.assign).pack(side="left")
         self.search_text.trace_add("write", lambda *_: self.refresh())
         self.status_filter.bind("<<ComboboxSelected>>", lambda event: self.refresh())
         self.refresh()
@@ -89,12 +89,12 @@ class AdminPage:
     def refresh(self, notice=""):
         search = self.search_text.get().strip()
         status = self.status_filter.get()
-        if status == "كل الحالات":
+        if status == "All statuses":
             status = ""
         try:
             rows = placements.all_applications(search, status)
         except sqlite3.Error:
-            self.message.config(text="تعذّر تحميل الطلبات. حاول التحديث مرة أخرى.")
+            self.message.config(text="Could not load applications. Click Refresh to try again.")
             return
         selected = self.requests.selection()
         self.requests.delete(*self.requests.get_children())
@@ -106,15 +106,15 @@ class AdminPage:
             self.requests.see(selected[0])
         if not rows and not notice:
             if search or status:
-                notice = "لا توجد طلبات مطابقة للبحث والفلتر."
+                notice = "No applications match your search and filter."
             else:
-                notice = "لا توجد طلبات من الطلاب حتى الآن."
+                notice = "No student applications yet."
         self.message.config(text=notice)
 
     def decide(self, decision):
         selected = self.requests.selection()
         if not selected:
-            self.message.config(text="اختَر طلبًا من الجدول أولًا.")
+            self.message.config(text="Select an application first.")
             return
         email = self.requests.set(selected[0], "email")
         internship_id = self.requests.set(selected[0], "internship_id")
@@ -124,17 +124,17 @@ class AdminPage:
             self.refresh(str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ القرار. حاول مرة أخرى.")
+            self.message.config(text="Could not save the decision. Please try again.")
             return
         if saved:
-            self.refresh("تم حفظ القرار. حالة الطلب الآن " + decision + ".")
+            self.refresh("Decision saved. Application status: " + decision + ".")
         else:
-            self.refresh("هذا الطلب لم يعد قيد المراجعة.")
+            self.refresh("This application is no longer pending.")
 
     def assign(self):
         selected = self.requests.selection()
         if not selected:
-            self.message.config(text="اختَر طلبًا مقبولًا من الجدول.")
+            self.message.config(text="Select an accepted application.")
             return
         email = self.requests.set(selected[0], "email")
         internship_id = self.requests.set(selected[0], "internship_id")
@@ -144,9 +144,9 @@ class AdminPage:
             self.message.config(text=str(error))
             return
         except sqlite3.Error:
-            self.message.config(text="تعذّر حفظ تعيين المشرف. حاول مرة أخرى.")
+            self.message.config(text="Could not save the supervisor assignment. Please try again.")
             return
         if assigned:
-            self.refresh("تم تعيين المشرف للطلب.")
+            self.refresh("Supervisor assigned.")
         else:
-            self.refresh("يمكن تعيين مشرف للطلب المقبول فقط.")
+            self.refresh("Only accepted applications can be assigned a supervisor.")
