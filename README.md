@@ -47,6 +47,5 @@
 | [data/catalog.py](data/catalog.py) | الشركات وبيانات الطلاب وتفاصيل فرص التدريب |
 | [data/placements.py](data/placements.py) | التعامل مع فرص التدريب والطلبات والتقييمات في SQLite |
 | [tests/](tests/) | اختبارات تكامل الصفحات على قاعدة بيانات مؤقتة |
-| [archive/legacy/](archive/legacy/) | ملفات النسخة السابقة المحفوظة للرجوع إليها |
 
 لتشغيل الاختبارات استخدم `python -m unittest discover -v` من نفس المجلد.
