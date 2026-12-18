@@ -1,25 +1,18 @@
 import csv
-import tempfile
-import tkinter as tk
-import unittest
 from contextlib import closing
-from pathlib import Path
 from tkinter import ttk
 from unittest.mock import patch
 
 from data import catalog, database, placements
 from main import PlacementApp
-from tests.fixtures import prepare_without_samples
-from tests.test_course_workflow import TEST_PASSWORDS, click, widgets
+from tests.fixtures import (
+    DatabaseTestCase, TEST_PASSWORDS, click, find_row, open_tab, prepare_without_samples, status_counts, widgets,
+)
 
 
-class AdminReportTests(unittest.TestCase):
+class AdminReportTests(DatabaseTestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
-        location.start()
-        self.addCleanup(location.stop)
+        super().setUp()
         prepare_without_samples()
 
     def test_reports_before_any_applications(self):
@@ -42,36 +35,26 @@ class AdminReportTests(unittest.TestCase):
                             (third, 1, "Rejected"), (second, 2, "Accepted")])
         # Offers can share a title and a company while having separate seats.
         unused = catalog.save_offer("Data Analytics", "Horizon Analytics", 4, capacity=5)
-        try:
-            window = tk.Tk()
-        except tk.TclError as error:
-            self.skipTest(f"Tk display unavailable: {error}")
-        self.addCleanup(window.destroy)
-        window.attributes("-alpha", 0)
+        window = self.make_window()
         app = PlacementApp(window)
         app.email.insert(0, "admin@example.com")
         app.password.insert(0, TEST_PASSWORDS["admin"])
         click(app, "Sign In")
-        notebook, = widgets(app.page, ttk.Notebook)
-        tabs = {notebook.tab(key, "text"): key for key in notebook.tabs()}
-        reports_tab = tabs["Reports and Statistics"]
-        notebook.select(reports_tab)
-        window.update()
-        statuses, seats = widgets(notebook.nametowidget(reports_tab), ttk.Treeview)
-
-        def counts():
-            return {statuses.set(i, "status"): int(statuses.set(i, "count")) for i in statuses.get_children()}
+        reports = open_tab(app, "Reports and Statistics")
+        statuses, seats = widgets(reports, ttk.Treeview)
 
         def seat_counts(offer_id):
-            return tuple(seats.set(str(offer_id), column) for column in ("capacity", "accepted", "remaining"))
+            row = str(offer_id)
+            return seats.set(row, "capacity"), seats.set(row, "accepted"), seats.set(row, "remaining")
 
-        self.assertEqual(counts(), {"Pending": 1, "Accepted": 2, "Rejected": 1})
+        self.assertEqual(status_counts(statuses), {"Pending": 1, "Accepted": 2, "Rejected": 1})
         self.assertEqual(len(seats.get_children()), 4)
         self.assertEqual(seat_counts(1), ("2", "1", "1"))
         self.assertEqual(seat_counts(2), ("Not specified", "1", "Not specified"))
         self.assertEqual(seat_counts(3), ("0", "0", "0"))
         self.assertEqual(seat_counts(unused), ("5", "0", "5"))
 
+        # Cancelling or failing to export must keep the previous report intact.
         title = 'Internship, "Sample"'
         catalog.save_offer(title, "Horizon Analytics", 4, capacity=5, offer_id=unused)
         click(app, "Refresh Reports")
@@ -82,7 +65,9 @@ class AdminReportTests(unittest.TestCase):
         with patch("pages.reports.filedialog.asksaveasfilename", return_value=str(path)):
             click(app, "Export Seat Report to CSV")
             with path.open(encoding="utf-8-sig", newline="") as saved:
-                rows = {row["Internship ID"]: row for row in csv.DictReader(saved)}
+                rows = {}
+                for row in csv.DictReader(saved):
+                    rows[row["Internship ID"]] = row
             self.assertEqual(rows[str(unused)]["Internship"], title)
             self.assertEqual(rows["2"]["Remaining"], "Not specified")
             self.assertEqual(rows["3"]["Total Seats"], "0")
@@ -90,20 +75,19 @@ class AdminReportTests(unittest.TestCase):
             with patch("pages.reports.Path.replace", side_effect=PermissionError):
                 click(app, "Export Seat Report to CSV")
             self.assertEqual(path.read_bytes(), original)
-            self.assertIn("Could not save the report", notebook.nametowidget(reports_tab).message.cget("text"))
+            self.assertIn("Could not save the report", reports.message.cget("text"))
 
-        notebook.select(tabs["Student Applications"])
-        window.update()
-        requests, = widgets(notebook.nametowidget(tabs["Student Applications"]), ttk.Treeview)
-        pending = next(i for i in requests.get_children() if requests.set(i, "status") == "Pending")
+        # Accepting one request should reduce the available seats by one.
+        applications = open_tab(app, "Student Applications")
+        requests, = widgets(applications, ttk.Treeview)
+        pending = find_row(requests, "status", "Pending")
         requests.selection_set(pending)
         click(app, "Accept Application")
-        notebook.select(reports_tab)
-        window.update()
-        self.assertEqual(counts(), {"Pending": 0, "Accepted": 3, "Rejected": 1})
+        open_tab(app, "Reports and Statistics")
+        self.assertEqual(status_counts(statuses), {"Pending": 0, "Accepted": 3, "Rejected": 1})
         self.assertEqual(seat_counts(1), ("2", "2", "0"))
 
         self.assertTrue(placements.submit_application(student, unused))
         click(app, "Refresh Reports")
-        self.assertEqual(counts(), {"Pending": 1, "Accepted": 3, "Rejected": 1})
+        self.assertEqual(status_counts(statuses), {"Pending": 1, "Accepted": 3, "Rejected": 1})
         self.assertEqual(seat_counts(unused), ("5", "0", "5"))

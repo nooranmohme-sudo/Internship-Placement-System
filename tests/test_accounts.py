@@ -1,26 +1,22 @@
 import sqlite3
-import tempfile
-import unittest
 from contextlib import closing
-from pathlib import Path
-from unittest.mock import patch
 
 from data import accounts, database, placements
 from business_logic import services
+from tests.fixtures import DatabaseTestCase
 
 
-class AccountTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
-        location.start()
-        self.addCleanup(location.stop)
-
+class AccountTests(DatabaseTestCase):
     def test_registration_validation_credentials_and_existing_roles(self):
         for name, email, gpa, password in [
-            (" ", "new@example.test", 3, "Password12"), ("New", "incomplete@", 3, "Password12"),
-            ("New", "new@example.test", "", "Password12"), ("New", "new@example.test", 3, "short"),
+            (" ", "new@example.test", 3, "Password12"),
+            ("New", "incomplete@", 3, "Password12"),
+            ("New", "new@@example.test", 3, "Password12"),
+            ("New", "new user@example.test", 3, "Password12"),
+            ("New", "new@example", 3, "Password12"),
+            ("New", "@example.test", 3, "Password12"),
+            ("New", "new@example.test", "", "Password12"),
+            ("New", "new@example.test", 3, "short"),
             ("New", " ADMIN@EXAMPLE.COM ", 3, "Password12"),
         ]:
             with self.subTest(email=email, gpa=gpa), self.assertRaises(services.ValidationError):
@@ -42,9 +38,12 @@ class AccountTests(unittest.TestCase):
         self.assertIsNone(accounts.get_login_role("student@example.com", "studentdemo1"))
         self.assertIsNone(accounts.get_login_role("missing@example.com", "StudentDemo1"))
         with closing(database.connect_db()) as db, db:
-            hashes = [row[0] for row in db.execute("SELECT password_hash FROM users WHERE password_hash IS NOT NULL")]
-            self.assertEqual(len({value.split("$")[2] for value in hashes}), 3)
-            self.assertTrue(all(value.startswith("pbkdf2_sha256$600000$") for value in hashes))
+            salts = set()
+            for row in db.execute("SELECT password_hash FROM users WHERE password_hash IS NOT NULL"):
+                stored = row[0]
+                self.assertTrue(stored.startswith("pbkdf2_sha256$600000$"))
+                salts.add(stored.split("$")[2])
+            self.assertEqual(len(salts), 3)
             db.execute("UPDATE users SET password_hash = NULL WHERE role = 'supervisor'")
         self.assertIsNone(accounts.get_login_role("supervisor@example.com", "SupervisorDemo1"))
         self.assertEqual(accounts.supervisor_emails(), [])
@@ -74,9 +73,13 @@ class AccountTests(unittest.TestCase):
             converted[0] = (rowid, email, offer, "Accepted", supervisor, "Completed", grade)
             self.assertEqual(db.execute("SELECT rowid, * FROM applications ORDER BY rowid").fetchall(), converted)
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
-            self.assertEqual({(r[3], r[2]) for r in db.execute("PRAGMA foreign_key_list(applications)")},
-                             {("student_email", "users"), ("supervisor_email", "users"),
-                              ("internship_id", "internships")})
+            links = set()
+            for row in db.execute("PRAGMA foreign_key_list(applications)"):
+                table = row[2]
+                column = row[3]
+                links.add((column, table))
+            self.assertEqual(links, {("student_email", "users"), ("supervisor_email", "users"),
+                                     ("internship_id", "internships")})
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE applications SET supervisor_email = 'unknown@example.test'")
         self.assertIsNone(accounts.get_login_role("old-supervisor@example.test", "SupervisorDemo1"))

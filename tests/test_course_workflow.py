@@ -1,49 +1,20 @@
-import tempfile
 import tkinter as tk
-import unittest
-from pathlib import Path
 from tkinter import ttk
 from unittest.mock import patch
 
-from data import database, placements
+from data import placements
 from main import PlacementApp
-from tests.fixtures import prepare_without_samples
+from tests.fixtures import (
+    DatabaseTestCase, TEST_PASSWORDS, click, find_row, open_tab, prepare_without_samples, widgets,
+)
 
 
-TEST_PASSWORDS = {"student": "StudentDemo1", "supervisor": "SupervisorDemo1", "admin": "AdminDemo1"}
-
-
-def widgets(parent, kind):
-    found = []
-    for child in parent.winfo_children():
-        if isinstance(child, kind):
-            found.append(child)
-        found.extend(widgets(child, kind))
-    return found
-
-
-def click(app, text):
-    for button in widgets(app.page, (tk.Button, ttk.Button)):
-        if button.cget("text") == text:
-            button.invoke()
-            return
-    raise AssertionError(f"Button not found: {text}")
-
-
-class CourseWorkflowTest(unittest.TestCase):
+class CourseWorkflowTest(DatabaseTestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
-        location.start()
-        self.addCleanup(location.stop)
+        super().setUp()
         prepare_without_samples()
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as error:
-            self.skipTest(f"Tk display unavailable: {error}")
+        self.root = self.make_window()
         self.root.withdraw()
-        self.addCleanup(self.root.destroy)
         self.callback_errors = []
         self.root.report_callback_exception = self.record_error
 
@@ -66,12 +37,12 @@ class CourseWorkflowTest(unittest.TestCase):
         table.selection_set(row)
         self.root.update()
 
-    def select_tab(self, app, title):
-        notebook, = widgets(app.page, ttk.Notebook)
-        tab = next(key for key in notebook.tabs() if notebook.tab(key, "text") == title)
-        notebook.select(tab)
-        self.root.update()
-        return notebook.nametowidget(tab)
+    def check_profile(self, app, name, gpa):
+        for label in widgets(app.page, tk.Label):
+            text = label.cget("text")
+            if name in text and gpa in text:
+                return
+        self.fail(f"Student profile missing: {name}, GPA {gpa}")
 
     def test_paste_login_credentials(self):
         window = tk.Toplevel(self.root)
@@ -121,8 +92,7 @@ class CourseWorkflowTest(unittest.TestCase):
         app.gpa.insert(0, "3.75")
         click(app, "Create Account")
         self.assertIn("Student Dashboard", window.title())
-        self.assertTrue(any("Alex Taylor" in label.cget("text") and "3.75" in label.cget("text")
-                            for label in widgets(app.page, tk.Label)))
+        self.check_profile(app, "Alex Taylor", "3.75")
         click(app, "Sign Out")
         app.email.insert(0, "alex@example.test")
         app.password.insert(0, "TestPassword42")
@@ -131,15 +101,16 @@ class CourseWorkflowTest(unittest.TestCase):
         self.assertIn("Student Dashboard", window.title())
 
     def test_application_to_visible_evaluation(self):
+        # The admin creates a company and sets the student's GPA.
         admin = self.login("admin")
-        companies = self.select_tab(admin, "Companies")
+        companies = open_tab(admin, "Companies")
         company_name, = widgets(companies, ttk.Entry)
         company_name.insert(0, "Demo")
         click(admin, "Add Company")
         company_table, = widgets(companies, ttk.Treeview)
         self.assertIn("Demo", [company_table.set(i, "name") for i in company_table.get_children()])
 
-        profiles = self.select_tab(admin, "Student Profiles")
+        profiles = open_tab(admin, "Student Profiles")
         directory, = widgets(profiles, ttk.Treeview)
         self.select(directory, "student@example.com")
         name, gpa = widgets(profiles, ttk.Entry)
@@ -147,31 +118,33 @@ class CourseWorkflowTest(unittest.TestCase):
         gpa.insert(0, "3.25")
         click(admin, "Save Student Profile")
 
-        offer_tab = self.select_tab(admin, "Internships")
+        # Create an internship, then edit its title.
+        offer_tab = open_tab(admin, "Internships")
         companies_input, = widgets(offer_tab, ttk.Combobox)
         self.assertIn("Demo", companies_input.cget("values"))
         values = {"Internship Title": "Python", "Company Name": "Demo", "Duration (weeks)": "6",
                   "Total Seats": "1", "Minimum GPA (0-4)": "3.25", "Start Date (YYYY-MM-DD)": "2027-02-01",
                   "Description": "Python basics"}
+        fields = {}
         for label in widgets(offer_tab, ttk.Label):
-            if label.cget("text") in values:
+            field = label.cget("text")
+            if field in values:
                 position = label.grid_info()
                 entry, = label.master.grid_slaves(row=position["row"] + 1, column=position["column"])
-                entry.insert(0, values[label.cget("text")])
+                fields[field] = entry
+                entry.insert(0, values[field])
         click(admin, "Add Internship")
         offer_table, = widgets(offer_tab, ttk.Treeview)
-        saved_offer = next(i for i in offer_table.get_children() if offer_table.set(i, "title") == "Python")
+        saved_offer = find_row(offer_table, "title", "Python")
         self.select(offer_table, saved_offer)
-        title_label = next(label for label in widgets(offer_tab, ttk.Label) if label.cget("text") == "Internship Title")
-        title, = title_label.master.grid_slaves(row=1, column=title_label.grid_info()["column"])
-        title.insert(tk.END, " 101")
+        fields["Internship Title"].insert(tk.END, " 101")
         click(admin, "Save Internship Changes")
 
+        # A GPA equal to the minimum is enough to apply.
         student = self.login("student")
-        self.assertTrue(any("Nour" in label.cget("text") and "3.25" in label.cget("text")
-                            for label in widgets(student.page, tk.Label)))
+        self.check_profile(student, "Nour", "3.25")
         offers, applications = widgets(student.page, ttk.Treeview)
-        offer = next(i for i in offers.get_children() if offers.set(i, "title") == "Python 101")
+        offer = find_row(offers, "title", "Python 101")
         self.assertEqual(offers.set(offer, "min_gpa"), "3.25")
         self.assertEqual(offers.set(offer, "seats"), "1")
         self.select(offers, offer)
@@ -184,7 +157,8 @@ class CourseWorkflowTest(unittest.TestCase):
         self.assertEqual(applications.set(application, "status"), "Pending")
         self.assertNotIn(offer, offers.get_children())
 
-        request_tab = self.select_tab(admin, "Student Applications")
+        # The admin accepts the application and assigns a supervisor.
+        request_tab = open_tab(admin, "Student Applications")
         requests, = widgets(request_tab, ttk.Treeview)
         request, = requests.get_children()
         self.assertEqual(requests.set(request, "name"), "Nour")
@@ -192,8 +166,10 @@ class CourseWorkflowTest(unittest.TestCase):
         self.select(requests, request)
         click(admin, "Accept Application")
         click(admin, "Assign Supervisor")
-        self.select_tab(admin, "Internships")
+        open_tab(admin, "Internships")
         self.assertEqual(offer_table.set(saved_offer, "seats"), "0")
+
+        # The supervisor records the grade.
         supervisor = self.login("supervisor")
         roster, = widgets(supervisor.page, ttk.Treeview)
         self.assertEqual(len(roster.get_children()), 1, "Assignment should follow acceptance")

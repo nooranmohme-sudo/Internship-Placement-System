@@ -1,22 +1,37 @@
-import tempfile
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
-from unittest.mock import patch
 
 from business_logic import services
 from data import catalog, database, placements
-from tests.fixtures import prepare_without_samples
+from tests.fixtures import DatabaseTestCase, prepare_without_samples
 
 
-class CatalogTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        location = patch.object(database, "DATABASE", Path(temp.name) / "training.db")
-        location.start()
-        self.addCleanup(location.stop)
+class CatalogTests(DatabaseTestCase):
+    def get_offer(self, offer_id):
+        for offer in catalog.list_offers():
+            if offer["id"] == offer_id:
+                return offer
+        self.fail(f"Internship {offer_id} was not found")
+
+    def accept_together(self, requests, expected_error):
+        # Each request contains a student email and an internship ID.
+        def accept(request):
+            email, offer_id = request
+            try:
+                saved = services.decide_application(email, offer_id, "Accepted")
+                self.assertTrue(saved)
+                return True
+            except services.ValidationError as error:
+                self.assertIn(expected_error, str(error))
+                return False
+
+        # Simulate two admins clicking Accept at the same time.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(accept, requests))
+        self.assertCountEqual(results, [True, False])
+        accepted = requests[results.index(True)]
+        pending = requests[results.index(False)]
+        return accepted, pending
 
     def test_upgrade_published_users_database(self):
         with closing(database.connect_db()) as db, db:
@@ -52,10 +67,16 @@ class CatalogTests(unittest.TestCase):
         offer = catalog.save_offer("Test", "Demo", 4, "3", "1", "2027-06-01")
         with self.assertRaises(ValueError):
             catalog.add_company(" demo ")
-        for fields in ({"weeks": "-1"}, {"capacity": "0.5"}, {"min_gpa": "5"}, {"start_date": "2027-02-30"}):
-            values = dict(title="Invalid", company="Other", weeks=1)
-            with self.subTest(fields=fields), self.assertRaises(ValueError):
-                catalog.save_offer(**{**values, **fields})
+        with self.assertRaises(services.ValidationError):
+            catalog.save_offer("Invalid", "Other", -1)
+        with self.assertRaises(services.ValidationError):
+            catalog.save_offer("Invalid", "Other", 1, capacity="0.5")
+        with self.assertRaises(services.ValidationError):
+            catalog.save_offer("Invalid", "Other", 1, min_gpa="5")
+        with self.assertRaises(services.ValidationError):
+            catalog.save_offer("Invalid", "Other", 1, start_date="2027-02-30")
+
+        # A missing GPA or one below 3 prevents the application.
         with self.assertRaises(services.ValidationError):
             placements.submit_application(email, offer)
         catalog.save_student_profile(email, "Student", 0)
@@ -64,6 +85,8 @@ class CatalogTests(unittest.TestCase):
             placements.submit_application(email, offer)
         with self.assertRaises(services.ValidationError):
             catalog.save_student_profile(email, "Student", 4.1)
+
+        # Two students can apply, but only one can take the last seat.
         catalog.save_student_profile(email, "Student", 3)
         self.assertTrue(placements.submit_application(email, offer))
         self.assertFalse(placements.submit_application(email, offer))
@@ -74,53 +97,44 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(placements.student_applications(other)[0][2], "Pending")
         with self.assertRaises(services.ValidationError):
             catalog.save_offer("Test", "Demo", 4, capacity=0, offer_id=offer)
-        row = next(row for row in catalog.list_offers() if row["id"] == offer)
+        row = self.get_offer(offer)
         self.assertEqual((row["capacity"], row["available_seats"]), (1, 0))
 
     def test_two_admins_accepting_the_last_seat(self):
         database.prepare_database()
         # The sample Python offer has two pending applicants and no accepted ones.
         services.save_offer("Python", "Demo", 4, capacity=1, offer_id=2)
-        students = ["salma@example.com", "omar@example.com"]
-
-        def accept(email):
-            try:
-                return services.decide_application(email, 2, "Accepted")
-            except services.ValidationError:
-                return False
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            outcomes = list(pool.map(accept, students))
-        self.assertCountEqual(outcomes, [True, False])
-        pending = students[outcomes.index(False)]
-        self.assertTrue(services.decide_application(pending, 2, "Rejected"))
+        requests = [("salma@example.com", 2), ("omar@example.com", 2)]
+        accepted, pending = self.accept_together(requests, "no remaining seats")
+        accepted_email, offer_id = accepted
+        matches = placements.all_applications(accepted_email, "Accepted")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0][0], offer_id)
+        pending_email, offer_id = pending
+        self.assertTrue(services.decide_application(pending_email, offer_id, "Rejected"))
         with self.assertRaises(services.ValidationError):
             services.submit_application("student@example.com", 2)
-        offer = next(row for row in catalog.list_offers() if row["id"] == 2)
+        offer = self.get_offer(2)
         self.assertEqual(offer["available_seats"], 0)
 
     def test_only_one_acceptance_across_concurrent_offers(self):
         prepare_without_samples()
         email = "student@example.com"
-        offers = [services.save_offer(title, "Demo", 4, capacity=2) for title in ("Python", "SQL")]
-        for offer in offers:
-            self.assertTrue(services.submit_application(email, offer))
+        python = services.save_offer("Python", "Demo", 4, capacity=2)
+        sql = services.save_offer("SQL", "Demo", 4, capacity=2)
+        self.assertTrue(services.submit_application(email, python))
+        self.assertTrue(services.submit_application(email, sql))
 
-        def accept(offer):
-            try:
-                return services.decide_application(email, offer, "Accepted")
-            except services.ValidationError as error:
-                self.assertIn("The student already has an accepted internship", str(error))
-                return False
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(accept, offers))
-        self.assertCountEqual(results, [True, False])
+        requests = [(email, python), (email, sql)]
+        accepted, pending = self.accept_together(requests, "The student already has an accepted internship")
+        accepted_id = accepted[1]
+        pending_id = pending[1]
         counts, seats = placements.admin_reports()
         self.assertEqual(counts, {"Pending": 1, "Accepted": 1, "Rejected": 0})
-        remaining = {row[0]: row[-1] for row in seats}
-        self.assertEqual(remaining[offers[results.index(True)]], 1)
-        pending = offers[results.index(False)]
-        self.assertEqual(remaining[pending], 2)
-        self.assertTrue(services.decide_application(email, pending, "Rejected"))
+        remaining = {}
+        for offer_id, title, company, capacity, count, available in seats:
+            remaining[offer_id] = available
+        self.assertEqual(remaining[accepted_id], 1)
+        self.assertEqual(remaining[pending_id], 2)
+        self.assertTrue(services.decide_application(email, pending_id, "Rejected"))
         self.assertTrue(services.submit_application(email, 1))
