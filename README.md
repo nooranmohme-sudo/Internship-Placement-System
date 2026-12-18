@@ -33,13 +33,13 @@ The sample directory contains ten fictional student profiles with different GPAs
 - **Supervisor:** Open an assigned placement, update training status and optionally enter a grade from 0 to 100. Saved changes appear on the student's dashboard.
 - **Reports and Statistics:** Review application counts by status and see each internship's capacity, accepted students and remaining seats. Use **Export Seat Report to CSV** to save the seat table.
 
-On a **new database**, eight internships offer 41 seats in total. Seven applications are preloaded (two pending, three accepted and two rejected). Searching for `Ahmed` with the **Pending** filter finds Salma Ahmed. Nour has a completed evaluation of 92/100. Initial seat totals are:
+On a **new database**, eight internships offer 41 seats in total. Three students each have one application. Nour Ahmed is accepted for Data Analytics, Salma Ahmed is pending for Python Application Development, and Omar Hassan was rejected for Software Testing. Searching for `Ahmed` with the **Pending** filter finds Salma Ahmed. Nour has a completed evaluation of 92/100. Initial seat totals are:
 
 | Internship | Capacity | Accepted | Remaining |
 | --- | ---: | ---: | ---: |
 | Data Analytics | 4 | 1 | 3 |
 | Python Application Development | 3 | 0 | 3 |
-| Software Testing | 2 | 2 | 0 |
+| Software Testing | 2 | 0 | 2 |
 | Cloud Operations | 6 | 0 | 6 |
 | Data Engineering | 8 | 0 | 8 |
 | Product Design | 7 | 0 | 7 |

@@ -16,13 +16,18 @@ class SampleDataTests(DatabaseTestCase):
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(db.execute("SELECT COUNT(*), COUNT(DISTINCT gpa), COUNT(full_name) FROM users WHERE role='student'").fetchone(), (10, 10, 10))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM companies").fetchone(), (15,))
-            self.assertEqual(db.execute("SELECT COUNT(grade) FROM applications").fetchone(), (2,))
+            rows = db.execute("SELECT student_email, internship_id, status, grade FROM applications ORDER BY internship_id")
+            self.assertEqual(rows.fetchall(), [
+                ("student@example.com", 1, "Accepted", 92),
+                ("salma@example.com", 2, "Pending", None),
+                ("omar@example.com", 3, "Rejected", None),
+            ])
             db.execute("UPDATE applications SET grade=94 WHERE student_email='student@example.com'")
         database.prepare_database()
         student_row, = placements.student_applications("student@example.com")
         self.assertEqual(student_row[2:], ("Accepted", "Completed", 94))
-        self.assertEqual(len(placements.assigned_students("supervisor@example.com")), 3)
-        self.assertEqual(len(placements.all_applications()), 7)
+        self.assertEqual(len(placements.assigned_students("supervisor@example.com")), 1)
+        self.assertEqual(len(placements.all_applications()), 3)
 
     def test_first_admin_login_search_and_reports(self):
         root = self.make_window()
@@ -36,7 +41,7 @@ class SampleDataTests(DatabaseTestCase):
         search, = [entry for entry in widgets(requests, ttk.Entry) if not isinstance(entry, ttk.Combobox)]
         status, = [box for box in widgets(requests, ttk.Combobox) if "Accepted" in box.cget("values")]
         search.insert(0, "Ahmed")
-        self.assertEqual(len(table.get_children()), 3)
+        self.assertEqual(len(table.get_children()), 2)
         status.set("Pending")
         status.event_generate("<<ComboboxSelected>>")
         root.update()
@@ -44,18 +49,22 @@ class SampleDataTests(DatabaseTestCase):
         self.assertEqual(table.set(match, "email"), "salma@example.com")
         search.delete(0, "end")
         search.insert(0, "OMAR@")
+        self.assertEqual(len(table.get_children()), 0)
+        status.set("Rejected")
+        status.event_generate("<<ComboboxSelected>>")
+        root.update()
         match, = table.get_children()
         self.assertEqual(table.set(match, "name"), "Omar Hassan")
         reports = open_tab(app, "Reports and Statistics")
         statuses, seats = widgets(reports, ttk.Treeview)
-        self.assertEqual(status_counts(statuses), {"Accepted": 3, "Rejected": 2, "Pending": 2})
+        self.assertEqual(status_counts(statuses), {"Accepted": 1, "Rejected": 1, "Pending": 1})
         totals = []
         for row in seats.get_children():
             capacity = int(seats.set(row, "capacity"))
             accepted = int(seats.set(row, "accepted"))
             remaining = int(seats.set(row, "remaining"))
             totals.append((capacity, accepted, remaining))
-        self.assertEqual(totals, [(4, 1, 3), (3, 0, 3), (2, 2, 0), (6, 0, 6),
+        self.assertEqual(totals, [(4, 1, 3), (3, 0, 3), (2, 0, 2), (6, 0, 6),
                                   (8, 0, 8), (7, 0, 7), (5, 0, 5), (6, 0, 6)])
 
         path = database.DATABASE.with_name("seat-report.csv")

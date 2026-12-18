@@ -101,10 +101,13 @@ class CatalogTests(DatabaseTestCase):
         self.assertEqual((row["capacity"], row["available_seats"]), (1, 0))
 
     def test_two_admins_accepting_the_last_seat(self):
-        database.prepare_database()
-        # The sample Python offer has two pending applicants and no accepted ones.
-        services.save_offer("Python", "Demo", 4, capacity=1, offer_id=2)
-        requests = [("salma@example.com", 2), ("omar@example.com", 2)]
+        prepare_without_samples()
+        first = services.register_student("First", "first@example.test", 3, "TestStudent1")
+        second = services.register_student("Second", "second@example.test", 3, "TestStudent2")
+        offer = services.save_offer("Python", "Demo", 4, capacity=1)
+        requests = [(first, offer), (second, offer)]
+        for email, offer_id in requests:
+            self.assertTrue(services.submit_application(email, offer_id))
         accepted, pending = self.accept_together(requests, "no remaining seats")
         accepted_email, offer_id = accepted
         matches = placements.all_applications(accepted_email, "Accepted")
@@ -113,9 +116,8 @@ class CatalogTests(DatabaseTestCase):
         pending_email, offer_id = pending
         self.assertTrue(services.decide_application(pending_email, offer_id, "Rejected"))
         with self.assertRaises(services.ValidationError):
-            services.submit_application("student@example.com", 2)
-        offer = self.get_offer(2)
-        self.assertEqual(offer["available_seats"], 0)
+            services.submit_application("student@example.com", offer)
+        self.assertEqual(self.get_offer(offer)["available_seats"], 0)
 
     def test_only_one_acceptance_across_concurrent_offers(self):
         prepare_without_samples()
