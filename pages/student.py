@@ -4,13 +4,35 @@ from tkinter import messagebox, ttk
 
 from business_logic import services
 from data import catalog, placements
-from pages.tables import make_table
+from pages.tables import clear_table, make_table, selected_row
+
+
+CHECK_INTERVAL_MS = 3000
+
+
+def display_number(value):
+    # Zero is a valid GPA or grade. Only a missing value needs a dash.
+    if value is None:
+        return "—"
+    return value
 
 
 class StudentPage:
     def __init__(self, parent, email, logout):
         self.email = email
+        self.last_applications = []
+        self.offer_rows = {}
 
+        self.build_header(parent, logout)
+        self.build_offers_table(parent)
+        self.build_actions(parent)
+        self.build_applications_table(parent)
+        self.refresh()
+
+        self.timer = self.applications.after(CHECK_INTERVAL_MS, self.check_decisions)
+        self.applications.bind("<Destroy>", self.stop_checking)
+
+    def build_header(self, parent, logout):
         header = tk.Frame(parent, bg="white")
         header.pack(fill="x")
         ttk.Button(header, text="Sign Out", command=logout).pack(side="right")
@@ -18,17 +40,19 @@ class StudentPage:
             header, text="Student Dashboard", bg="white", fg="#18344b",
             font=("Arial", 20, "bold")
         ).pack(side="left")
-        self.profile = tk.Label(parent, text=email, bg="white")
+        self.profile = tk.Label(parent, text=self.email, bg="white")
         self.profile.pack(anchor="w")
 
+    def build_offers_table(self, parent):
         self.offers = make_table(parent, "Available Internships", (
-            ("seats", "Available Seats"), ("min_gpa", "Minimum GPA"), ("weeks", "Weeks"),
-            ("company", "Company"), ("title", "Internship")
+            ("title", "Internship"), ("company", "Company"), ("weeks", "Weeks"),
+            ("min_gpa", "Minimum GPA"), ("seats", "Available Seats")
         ))
-        self.offers.column("seats", width=95)
-        self.offers.column("min_gpa", width=85)
         self.offers.column("weeks", width=75)
-        self.offers.configure(displaycolumns=("title", "company", "weeks", "min_gpa", "seats"))
+        self.offers.column("min_gpa", width=85)
+        self.offers.column("seats", width=95)
+
+    def build_actions(self, parent):
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=4)
         ttk.Button(actions, text="Apply for Selected Internship", command=self.apply).pack(side="left")
@@ -36,29 +60,47 @@ class StudentPage:
         ttk.Button(actions, text="Refresh", command=self.refresh).pack(side="right")
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(anchor="w")
+
+    def build_applications_table(self, parent):
         self.applications = make_table(parent, "My Applications", (
-            ("grade", "Grade / 100"), ("training", "Training Status"),
-            ("status", "Application Status"), ("company", "Company"), ("title", "Internship")
+            ("title", "Internship"), ("company", "Company"), ("status", "Application Status"),
+            ("training", "Training Status"), ("grade", "Grade / 100")
         ))
-        self.applications.column("grade", width=90)
         self.applications.column("status", width=95)
         self.applications.column("training", width=105)
-        self.applications.configure(displaycolumns=("title", "company", "status", "training", "grade"))
-        self.last_applications = []
-        self.refresh()
-        self.timer = self.applications.after(3000, self.check_decisions)
-        self.applications.bind("<Destroy>", self.stop_checking)
+        self.applications.column("grade", width=90)
+
+    def show_profile(self, email, name, gpa):
+        if not name:
+            name = "Name not provided"
+        if gpa is None:
+            gpa = "Not provided"
+        self.profile.config(text=f"{name}  |  {email}  |  GPA: {gpa}")
+
+    def show_offers(self, offers):
+        clear_table(self.offers)
+        self.offer_rows = {}
+        for offer in offers:
+            # Use the internship ID to find the full details when a row is selected.
+            key = str(offer["id"])
+            self.offer_rows[key] = offer
+            minimum = display_number(offer["min_gpa"])
+            seats = display_number(offer["available_seats"])
+            values = (offer["title"], offer["company"], offer["weeks"], minimum, seats)
+            self.offers.insert("", "end", iid=key, values=values)
 
     def load_applications(self):
         rows = placements.student_applications(self.email)
-        if rows != self.last_applications:
-            self.applications.delete(*self.applications.get_children())
-            for title, company, status, training, grade in rows:
-                self.applications.insert("", "end", values=(
-                    "—" if grade is None else grade, training if status == "Accepted" else "—",
-                    status, company, title
-                ))
-            self.last_applications = rows
+        if rows == self.last_applications:
+            return
+
+        clear_table(self.applications)
+        for title, company, status, training, grade in rows:
+            if status != "Accepted":
+                training = "—"
+            values = (title, company, status, training, display_number(grade))
+            self.applications.insert("", "end", values=values)
+        self.last_applications = rows
 
     def check_decisions(self):
         try:
@@ -66,7 +108,7 @@ class StudentPage:
         except sqlite3.Error:
             # The next automatic check retries if the database is busy.
             pass
-        self.timer = self.applications.after(3000, self.check_decisions)
+        self.timer = self.applications.after(CHECK_INTERVAL_MS, self.check_decisions)
 
     def stop_checking(self, event):
         self.applications.after_cancel(self.timer)
@@ -82,37 +124,35 @@ class StudentPage:
 
         if profiles:
             email, name, gpa = profiles[0]
-            self.profile.config(text=f"{name or 'Name not provided'}  |  {email}  |  GPA: {gpa if gpa is not None else 'Not provided'}")
-        self.offers.delete(*self.offers.get_children())
-        self.offer_rows = {str(row["id"]): row for row in offers}
-        for key, row in self.offer_rows.items():
-            self.offers.insert("", "end", iid=key, values=(
-                "—" if row["available_seats"] is None else row["available_seats"],
-                "—" if row["min_gpa"] is None else row["min_gpa"], row["weeks"], row["company"], row["title"]
-            ))
+            self.show_profile(email, name, gpa)
+        self.show_offers(offers)
 
         if not notice and not offers:
             notice = "There are no other internships available to apply for."
         self.message.config(text=notice)
 
-    def details(self):
-        selected = self.offers.selection()
-        if not selected:
+    def selected_offer(self):
+        key = selected_row(self.offers)
+        if key is None:
             self.message.config(text="Select an available internship first.")
+            return None
+        return self.offer_rows[key]
+
+    def details(self):
+        offer = self.selected_offer()
+        if offer is None:
             return
-        row = self.offer_rows[selected[0]]
-        messagebox.showinfo(row["title"], "\n".join((
-            row["company"], row["description"] or "No description provided.",
-            "Start date: " + (row["start_date"] or "Not specified")
-        )), parent=self.offers.winfo_toplevel())
+        description = offer["description"] or "No description provided."
+        start_date = offer["start_date"] or "Not specified"
+        message = f"{offer['company']}\n{description}\nStart date: {start_date}"
+        messagebox.showinfo(offer["title"], message, parent=self.offers.winfo_toplevel())
 
     def apply(self):
-        selected = self.offers.selection()
-        if not selected:
-            self.message.config(text="Select an available internship first.")
+        offer = self.selected_offer()
+        if offer is None:
             return
         try:
-            submitted = services.submit_application(self.email, int(selected[0]))
+            submitted = services.submit_application(self.email, offer["id"])
         except services.ValidationError as error:
             self.refresh(str(error))
             return
