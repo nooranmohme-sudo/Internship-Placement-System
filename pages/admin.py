@@ -5,44 +5,49 @@ from tkinter import ttk
 from business_logic import services
 from data import placements
 from data.accounts import supervisor_emails
-from pages.tables import make_table
 from pages.catalog import CatalogTabs
 from pages.reports import ReportsPage
+from pages.tables import clear_table, make_dashboard_header, make_table, selected_row
 
 
 class AdminPage:
     def __init__(self, parent, email, logout):
-        header = tk.Frame(parent, bg="white")
-        header.pack(fill="x")
-        ttk.Button(header, text="Sign Out", command=logout).pack(side="right")
-        tk.Label(
-            header, text="Admin Dashboard", bg="white", fg="#18344b",
-            font=("Arial", 20, "bold")
-        ).pack(side="left")
-        tk.Label(parent, text=email, bg="white").pack(anchor="w")
-
+        make_dashboard_header(parent, "Admin Dashboard", email, logout)
         self.message = tk.Label(parent, text="", bg="white", fg="#20577a")
         self.message.pack(side="bottom", anchor="w", pady=4)
+
         notebook = ttk.Notebook(parent)
         notebook.pack(fill="both", expand=True)
-        parent = ttk.Frame(notebook, padding=8)
-        notebook.add(parent, text="Student Applications")
+        applications = ttk.Frame(notebook, padding=8)
+        notebook.add(applications, text="Student Applications")
+        self.build_filters(applications)
+        self.build_application_table(applications)
+        self.build_actions(applications)
+
         self.catalog = CatalogTabs(notebook, self.message)
         self.reports = ReportsPage(notebook, self.message)
         notebook.add(self.reports, text="Reports and Statistics")
+        notebook.bind("<<NotebookTabChanged>>", self.change_tab)
+        self.refresh()
 
+    def build_filters(self, parent):
         filters = ttk.Frame(parent)
         filters.pack(fill="x")
         ttk.Label(filters, text="Student name or email").pack(side="left")
         self.search_text = tk.StringVar(master=filters)
         ttk.Entry(filters, textvariable=self.search_text, justify="left", width=26).pack(side="left", padx=6)
+
         ttk.Label(filters, text="Application Status").pack(side="left")
-        self.status_filter = ttk.Combobox(filters, state="readonly", width=14,
-                                         values=("All statuses",) + placements.APPLICATION_STATUSES)
+        statuses = ("All statuses",) + placements.APPLICATION_STATUSES
+        self.status_filter = ttk.Combobox(filters, state="readonly", width=14, values=statuses)
         self.status_filter.current(0)
         self.status_filter.pack(side="left", padx=6)
         ttk.Button(filters, text="Clear filters", command=self.clear_filters).pack(side="right")
 
+        self.search_text.trace_add("write", self.filters_changed)
+        self.status_filter.bind("<<ComboboxSelected>>", self.filters_changed)
+
+    def build_application_table(self, parent):
         self.requests = make_table(parent, "Student Applications", (
             ("internship_id", "Internship ID"), ("status", "Status"), ("company", "Company"),
             ("title", "Internship"), ("email", "Student Email"), ("supervisor", "Assigned Supervisor"),
@@ -53,11 +58,14 @@ class AdminPage:
         self.requests.column("supervisor", width=195)
         self.requests.column("status", width=85)
         self.requests.column("gpa", width=60)
+
+    def build_actions(self, parent):
         actions = tk.Frame(parent, bg="white")
         actions.pack(fill="x", pady=(8, 0))
         ttk.Button(actions, text="Accept Application", command=lambda: self.decide("Accepted")).pack(side="left")
         ttk.Button(actions, text="Reject Application", command=lambda: self.decide("Rejected")).pack(side="left", padx=6)
         ttk.Button(actions, text="Refresh Applications", command=self.refresh).pack(side="right")
+
         assignment = tk.Frame(parent, bg="white")
         assignment.pack(fill="x", pady=(8, 0))
         ttk.Label(assignment, text="Supervisor for accepted application").pack(side="left")
@@ -67,23 +75,25 @@ class AdminPage:
         if len(supervisors) == 1:
             self.supervisor.current(0)
         ttk.Button(assignment, text="Assign Supervisor", command=self.assign).pack(side="left")
-        self.search_text.trace_add("write", lambda *_: self.refresh())
-        self.status_filter.bind("<<ComboboxSelected>>", lambda event: self.refresh())
-        self.refresh()
-        notebook.bind("<<NotebookTabChanged>>", self.change_tab)
 
     def change_tab(self, event):
-        tab = event.widget.index("current")
+        notebook = event.widget
+        tab = notebook.index("current")
         if tab == 0:
             self.refresh()
-        elif event.widget.select() == str(self.reports):
+        elif tab == notebook.index(self.reports):
             self.reports.refresh()
         else:
             self.message.config(text="")
             self.catalog.refresh_tab(tab)
 
+    def filters_changed(self, *args):
+        # Typing and choosing a status both apply the two filters together.
+        self.refresh()
+
     def clear_filters(self):
         self.status_filter.current(0)
+        # Changing the search text also refreshes the list.
         self.search_text.set("")
 
     def refresh(self, notice=""):
@@ -96,14 +106,8 @@ class AdminPage:
         except sqlite3.Error:
             self.message.config(text="Could not load applications. Click Refresh to try again.")
             return
-        selected = self.requests.selection()
-        self.requests.delete(*self.requests.get_children())
-        for row in rows:
-            request_id = f"{row[0]}:{row[4]}"
-            self.requests.insert("", "end", iid=request_id, values=row)
-        if selected and self.requests.exists(selected[0]):
-            self.requests.selection_set(selected[0])
-            self.requests.see(selected[0])
+
+        self.show_applications(rows)
         if not rows and not notice:
             if search or status:
                 notice = "No applications match your search and filter."
@@ -111,13 +115,34 @@ class AdminPage:
                 notice = "No student applications yet."
         self.message.config(text=notice)
 
+    def show_applications(self, rows):
+        selected = selected_row(self.requests)
+        clear_table(self.requests)
+        for row in rows:
+            # One student can apply to several internships.
+            internship_id = row[0]
+            email = row[4]
+            request_id = f"{internship_id}:{email}"
+            self.requests.insert("", "end", iid=request_id, values=row)
+
+        if selected is not None and self.requests.exists(selected):
+            self.requests.selection_set(selected)
+            self.requests.see(selected)
+
+    def selected_application(self):
+        row = selected_row(self.requests)
+        if row is None:
+            return None
+        email = self.requests.set(row, "email")
+        internship_id = self.requests.set(row, "internship_id")
+        return email, internship_id
+
     def decide(self, decision):
-        selected = self.requests.selection()
-        if not selected:
+        application = self.selected_application()
+        if application is None:
             self.message.config(text="Select an application first.")
             return
-        email = self.requests.set(selected[0], "email")
-        internship_id = self.requests.set(selected[0], "internship_id")
+        email, internship_id = application
         try:
             saved = services.decide_application(email, internship_id, decision)
         except services.ValidationError as error:
@@ -132,14 +157,14 @@ class AdminPage:
             self.refresh("This application is no longer pending.")
 
     def assign(self):
-        selected = self.requests.selection()
-        if not selected:
+        application = self.selected_application()
+        if application is None:
             self.message.config(text="Select an accepted application.")
             return
-        email = self.requests.set(selected[0], "email")
-        internship_id = self.requests.set(selected[0], "internship_id")
+        email, internship_id = application
+        supervisor = self.supervisor.get()
         try:
-            assigned = placements.assign_supervisor(email, internship_id, self.supervisor.get())
+            assigned = placements.assign_supervisor(email, internship_id, supervisor)
         except ValueError as error:
             self.message.config(text=str(error))
             return
