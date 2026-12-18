@@ -1,4 +1,11 @@
-# Stable fictional records keep the same students and companies across restarts.
+# The first three offers keep their order because the demo applications use IDs 1, 2 and 3.
+INITIAL_OFFERS = (
+    ("Data Analytics", "Horizon Analytics", 6),
+    ("Python Application Development", "Core Software", 8),
+    ("Software Testing", "Orbit Quality", 4),
+)
+
+# Each profile has an email, English name, previous demo name and GPA.
 STUDENTS = (
     ("student@example.com", "Nour Ahmed", "نور أحمد", 3.6),
     ("salma@example.com", "Salma Ahmed", "سلمى أحمد", 3.8),
@@ -30,55 +37,116 @@ OFFERS = (
 )
 
 
-def add_new_placements(db):
-    placements = (
-        ("Northstar Systems", "Cloud Operations", 8, 6, 2.8, "Monitor services and document deployments."),
-        ("Riverstone Labs", "Data Engineering", 8, 8, 3.0, "Build data pipelines and check data quality."),
-        ("Copperline Studio", "Product Design", 6, 7, 2.5, "Design and test interface prototypes."),
-        ("Parkside Technologies", "Mobile Development", 8, 5, 2.7, "Build and test mobile application features."),
-        ("Fieldstone Research", "Business Analysis", 6, 6, 2.5, "Analyze requirements and present findings."),
-    )
-    for company, title, weeks, capacity, min_gpa, description in placements:
-        db.execute("INSERT INTO companies (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (company,))
-        db.execute("""
-            INSERT INTO internships (company_id, title, weeks, capacity, min_gpa, description)
-            SELECT c.id, ?, ?, ?, ?, ? FROM companies AS c WHERE c.name = ?
-            AND NOT EXISTS (SELECT 1 FROM internships WHERE company_id = c.id AND title = ?)
-        """, (title, weeks, capacity, min_gpa, description, company, title))
+EXTRA_OFFERS = (
+    ("Northstar Systems", "Cloud Operations", 8, 6, 2.8, "Monitor services and document deployments."),
+    ("Riverstone Labs", "Data Engineering", 8, 8, 3.0, "Build data pipelines and check data quality."),
+    ("Copperline Studio", "Product Design", 6, 7, 2.5, "Design and test interface prototypes."),
+    ("Parkside Technologies", "Mobile Development", 8, 5, 2.7, "Build and test mobile application features."),
+    ("Fieldstone Research", "Business Analysis", 6, 6, 2.5, "Analyze requirements and present findings."),
+)
+
+
+def add_initial_offers(db):
+    for title, company, weeks in INITIAL_OFFERS:
+        company_id = get_or_create_company(db, company)
+        sql = "INSERT INTO internships (title, company_id, weeks) VALUES (?, ?, ?)"
+        db.execute(sql, (title, company_id, weeks))
 
 
 def seed_demo_data(db, fresh):
+    prepare_students(db)
+    prepare_companies(db)
+    fill_offer_details(db)
+    if fresh:
+        add_sample_applications(db)
+
+
+def prepare_students(db):
     for email, name, old_name, gpa in STUDENTS:
-        db.execute("""
-            INSERT INTO users (email, role, full_name, gpa) VALUES (?, 'student', ?, ?)
-            ON CONFLICT(email) DO UPDATE SET
-                full_name = CASE WHEN trim(coalesce(full_name, '')) = '' OR full_name = ?
-                                 THEN excluded.full_name ELSE full_name END,
-                gpa = coalesce(gpa, excluded.gpa)
-            WHERE users.role = 'student'
-        """, (email, name, gpa, old_name))
+        sql = "SELECT role, full_name, gpa FROM users WHERE email = ?"
+        student = db.execute(sql, (email,)).fetchone()
+        if student is None:
+            sql = "INSERT INTO users (email, role, full_name, gpa) VALUES (?, 'student', ?, ?)"
+            db.execute(sql, (email, name, gpa))
+            continue
 
+        role, saved_name, saved_gpa = student
+        if role != "student":
+            continue
+
+        # Keep custom names and recorded GPAs, including zero.
+        if saved_name is None or not saved_name.strip() or saved_name == old_name:
+            saved_name = name
+        if saved_gpa is None:
+            saved_gpa = gpa
+        sql = "UPDATE users SET full_name = ?, gpa = ? WHERE email = ?"
+        db.execute(sql, (saved_name, saved_gpa, email))
+
+
+def get_or_create_company(db, name):
+    row = db.execute("SELECT id FROM companies WHERE name = ?", (name,)).fetchone()
+    if row is not None:
+        return row[0]
+    cursor = db.execute("INSERT INTO companies (name) VALUES (?)", (name,))
+    return cursor.lastrowid
+
+
+def prepare_companies(db):
     for name, old_name in COMPANIES:
-        # Keep the original company ID when possible, including its internship links.
-        db.execute("UPDATE OR IGNORE companies SET name=? WHERE name=?", (name, old_name))
-        db.execute("INSERT INTO companies (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (name,))
         if old_name:
-            db.execute("""UPDATE internships SET company_id = (SELECT id FROM companies WHERE name=?)
-                          WHERE company_id = (SELECT id FROM companies WHERE name=?)""", (name, old_name))
-            db.execute("DELETE FROM companies WHERE name=?", (old_name,))
+            # Rename the original company unless the English name already exists.
+            db.execute("UPDATE OR IGNORE companies SET name = ? WHERE name = ?", (name, old_name))
+        company_id = get_or_create_company(db, name)
+        if old_name:
+            # If both names existed, link the offers before removing the duplicate.
+            old = db.execute("SELECT id FROM companies WHERE name = ?", (old_name,)).fetchone()
+            if old is not None:
+                db.execute("UPDATE internships SET company_id = ? WHERE company_id = ?", (company_id, old[0]))
+                db.execute("DELETE FROM companies WHERE id = ?", (old[0],))
 
+
+def fill_offer_details(db):
     for company, title, old_title, seats, minimum, start, description, old_description in OFFERS:
-        db.execute("""
-            UPDATE internships SET title=?, min_gpa=coalesce(min_gpa, ?),
-                capacity=coalesce(capacity, max(?, (SELECT count(*) FROM applications
-                    WHERE internship_id=internships.id AND status='Accepted'))),
-                start_date=coalesce(start_date, ?),
-                description=CASE WHEN description IN ('', ?) THEN ? ELSE description END
-            WHERE title IN (?, ?) AND company_id=(SELECT id FROM companies WHERE name=?)
-        """, (title, minimum, seats, start, old_description, description, old_title, title, company))
+        company_id = get_or_create_company(db, company)
+        sql = """
+            SELECT id, capacity, min_gpa, start_date, description
+            FROM internships WHERE company_id = ? AND title IN (?, ?)
+        """
+        offers = db.execute(sql, (company_id, title, old_title)).fetchall()
+        for offer_id, capacity, gpa, date, text in offers:
+            if capacity is None:
+                # An upgraded internship must have room for everyone already accepted.
+                sql = "SELECT COUNT(*) FROM applications WHERE internship_id = ? AND status = 'Accepted'"
+                accepted = db.execute(sql, (offer_id,)).fetchone()[0]
+                capacity = max(seats, accepted)
+            if gpa is None:
+                gpa = minimum
+            if date is None:
+                date = start
+            if text == "" or text == old_description:
+                text = description
 
-    if not fresh:
-        return
+            sql = """
+                UPDATE internships SET title = ?, capacity = ?, min_gpa = ?, start_date = ?, description = ?
+                WHERE id = ?
+            """
+            db.execute(sql, (title, capacity, gpa, date, text, offer_id))
+
+
+def add_new_placements(db):
+    for company, title, weeks, capacity, min_gpa, description in EXTRA_OFFERS:
+        company_id = get_or_create_company(db, company)
+        sql = "SELECT id FROM internships WHERE company_id = ? AND title = ?"
+        existing = db.execute(sql, (company_id, title)).fetchone()
+        if existing is None:
+            sql = """
+                INSERT INTO internships (company_id, title, weeks, capacity, min_gpa, description)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """
+            db.execute(sql, (company_id, title, weeks, capacity, min_gpa, description))
+
+
+def add_sample_applications(db):
     student = "student@example.com"
     supervisor = "supervisor@example.com"
     db.executemany("""
