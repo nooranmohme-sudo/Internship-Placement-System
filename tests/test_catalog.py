@@ -35,8 +35,20 @@ class CatalogTests(DatabaseTestCase):
 
     def test_upgrade_published_users_database(self):
         with closing(database.connect_db()) as db, db:
-            database.prepare_users_and_applications(db)
+            # Version 1 had no GPA or full name, and stored each company as text.
             db.execute("PRAGMA user_version = 1")
+            db.execute("""CREATE TABLE users (
+                email TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL, password_hash TEXT
+            )""")
+            db.executemany("INSERT INTO users VALUES (?, ?, ?)", database.DEMO_ACCOUNTS)
+            db.execute("""CREATE TABLE internships (
+                id INTEGER PRIMARY KEY, title TEXT, company TEXT, weeks INTEGER, is_open INTEGER
+            )""")
+            db.execute("""CREATE TABLE applications (
+                student_email TEXT REFERENCES users(email), internship_id INTEGER REFERENCES internships(id),
+                status TEXT, supervisor_email TEXT REFERENCES users(email), training_status TEXT, grade REAL,
+                PRIMARY KEY (student_email, internship_id)
+            )""")
             db.executemany("INSERT INTO internships VALUES (?, ?, ?, ?, ?)",
                            [(11, "First", "Demo", 7, 0), (12, "Second", "Demo", 2, 1)])
             db.execute("""INSERT INTO applications VALUES

@@ -1,13 +1,12 @@
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
-from data.sample_data import INITIAL_OFFERS, add_initial_offers, add_new_placements, seed_demo_data
+from data.sample_data import add_initial_offers, add_new_placements, seed_demo_data
 
 
 DATABASE = Path(__file__).resolve().parent.parent / "student_training.db"
 
-# Each public demo credential has its own salt. The login details are in the README.
+# Demo accounts use hashed passwords. The sign-in details are in the README.
 DEMO_ACCOUNTS = (
     ("student@example.com", "student",
      "pbkdf2_sha256$600000$6ebbef8f1f671a802bb3797abfd2ea87$"
@@ -23,22 +22,20 @@ DEMO_ACCOUNTS = (
 
 def connect_db():
     db = sqlite3.connect(DATABASE)
-    # SQLite needs this setting on every connection.
     db.execute("PRAGMA foreign_keys = ON")
     return db
 
 
 def database_version(db):
-    cursor = db.execute("PRAGMA user_version")
-    return cursor.fetchone()[0]
+    return db.execute("PRAGMA user_version").fetchone()[0]
 
 
 def prepare_database():
-    with closing(connect_db()) as db, db:
+    db = connect_db()
+    try:
         if database_version(db) == 4:
             return
-
-        # Another window may finish setup while this one waits for the write lock.
+        # Another window can finish setup while we wait for the write lock.
         db.execute("BEGIN IMMEDIATE")
         version = database_version(db)
         if version == 4:
@@ -46,135 +43,111 @@ def prepare_database():
         if version not in (0, 1, 2, 3):
             raise sqlite3.DatabaseError("Unsupported database version")
 
-        # Version zero can also mean an old database with real applications.
-        first_table = db.execute("SELECT name FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone()
-        if version == 0 and first_table is None:
-            create_new_database(db)
-        else:
-            upgrade_database(db, version)
-
+        if version < 3:
+            prepare_tables(db, version)
         add_new_placements(db)
         db.execute("PRAGMA user_version = 4")
+        db.commit()
+    finally:
+        db.close()
 
 
-# First run: create the four tables in parent-to-child order.
-def create_new_database(db):
-    create_users(db)
-    create_companies(db)
-    create_internships(db)
-    create_applications(db)
+def prepare_tables(db, version):
+    # Version zero can mean a new file or an older database with real requests.
+    tables = []
+    for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        tables.append(row[0])
+    fresh = version == 0 and not tables
+
+    if version == 0 and "users" not in tables:
+        create_users(db)
+    elif version < 2:
+        add_profile_columns(db)
+
+    old_offers = version < 2 and "internships" in tables
+    if version < 2:
+        create_companies(db)
+        if old_offers:
+            convert_internships(db)
+        else:
+            create_internships(db)
+            add_initial_offers(db)
+    else:
+        db.execute("DROP VIEW IF EXISTS internship_catalog")
+
+    if "applications" in tables:
+        convert_applications(db)
+    else:
+        create_applications(db)
+    # Remove the old internships only after moving the applications that refer to them.
+    if old_offers:
+        db.execute("DROP TABLE previous_internships")
+
     create_catalog_view(db)
-    add_initial_offers(db)
-    seed_demo_data(db, fresh=True)
+    seed_demo_data(db, fresh)
 
 
 def create_users(db):
-    db.execute("""
-        CREATE TABLE users (
-            email TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
-            role TEXT NOT NULL CHECK (role IN ('student', 'supervisor', 'admin')),
-            password_hash TEXT,
-            full_name TEXT,
-            gpa REAL CHECK (gpa BETWEEN 0 AND 4)
-        )
-    """)
+    db.execute("""CREATE TABLE users (
+        email TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+        role TEXT NOT NULL CHECK (role IN ('student', 'supervisor', 'admin')),
+        password_hash TEXT,
+        full_name TEXT,
+        gpa REAL CHECK (gpa BETWEEN 0 AND 4)
+    )""")
     sql = "INSERT INTO users (email, role, password_hash) VALUES (?, ?, ?)"
     db.executemany(sql, DEMO_ACCOUNTS)
 
 
 def create_companies(db):
-    db.execute("""
-        CREATE TABLE companies (
-            id INTEGER PRIMARY KEY,
-            name TEXT NOT NULL COLLATE NOCASE UNIQUE
-        )
-    """)
+    db.execute("""CREATE TABLE companies (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    )""")
 
 
 def create_internships(db):
-    db.execute("""
-        CREATE TABLE internships (
-            id INTEGER PRIMARY KEY,
-            title TEXT NOT NULL,
-            company_id INTEGER NOT NULL REFERENCES companies(id),
-            weeks INTEGER NOT NULL CHECK (weeks > 0),
-            is_open INTEGER NOT NULL DEFAULT 1,
-            description TEXT NOT NULL DEFAULT '',
-            min_gpa REAL CHECK (min_gpa BETWEEN 0 AND 4),
-            capacity INTEGER CHECK (capacity >= 0),
-            start_date TEXT
-        )
-    """)
+    db.execute("""CREATE TABLE internships (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        company_id INTEGER NOT NULL REFERENCES companies(id),
+        weeks INTEGER NOT NULL CHECK (weeks > 0),
+        is_open INTEGER NOT NULL DEFAULT 1,
+        description TEXT NOT NULL DEFAULT '',
+        min_gpa REAL CHECK (min_gpa BETWEEN 0 AND 4),
+        capacity INTEGER CHECK (capacity >= 0),
+        start_date TEXT
+    )""")
 
 
 def create_applications(db):
     # The same student can apply to several internships, once per internship.
-    db.execute("""
-        CREATE TABLE applications (
-            student_email TEXT NOT NULL REFERENCES users(email),
-            internship_id INTEGER NOT NULL REFERENCES internships(id),
-            status TEXT NOT NULL DEFAULT 'Pending'
-                CHECK (status IN ('Pending', 'Accepted', 'Rejected')),
-            supervisor_email TEXT REFERENCES users(email),
-            training_status TEXT NOT NULL DEFAULT 'Not started'
-                CHECK (training_status IN ('Not started', 'In progress', 'Completed')),
-            grade REAL CHECK (grade BETWEEN 0 AND 100),
-            PRIMARY KEY (student_email, internship_id)
-        )
-    """)
+    db.execute("""CREATE TABLE applications (
+        student_email TEXT NOT NULL REFERENCES users(email),
+        internship_id INTEGER NOT NULL REFERENCES internships(id),
+        status TEXT NOT NULL DEFAULT 'Pending'
+            CHECK (status IN ('Pending', 'Accepted', 'Rejected')),
+        supervisor_email TEXT REFERENCES users(email),
+        training_status TEXT NOT NULL DEFAULT 'Not started'
+            CHECK (training_status IN ('Not started', 'In progress', 'Completed')),
+        grade REAL CHECK (grade BETWEEN 0 AND 100),
+        PRIMARY KEY (student_email, internship_id)
+    )""")
 
 
 def create_catalog_view(db):
     # Remaining seats = capacity minus accepted applications. Pending requests use no seats.
-    db.execute("""
-        CREATE VIEW internship_catalog AS
+    db.execute("""CREATE VIEW internship_catalog AS
         SELECT i.id, i.title, c.name AS company, i.weeks, i.is_open,
                i.description, i.min_gpa, i.capacity, i.start_date,
-               i.capacity - (
-                   SELECT COUNT(*) FROM applications
-                   WHERE internship_id = i.id AND status = 'Accepted'
-               ) AS available_seats
-        FROM internships AS i
-        JOIN companies AS c ON c.id = i.company_id
+               i.capacity - (SELECT COUNT(*) FROM applications
+                             WHERE internship_id = i.id AND status = 'Accepted') AS available_seats
+        FROM internships AS i JOIN companies AS c ON c.id = i.company_id
     """)
 
 
-# Upgrades: keep existing accounts, applications and evaluations.
-def upgrade_database(db, version):
-    if version == 0:
-        prepare_users_and_applications(db)
-    if version < 2:
-        prepare_catalog(db)
-    elif version == 2:
-        # The old view and table constraints used Arabic status names.
-        db.execute("DROP VIEW IF EXISTS internship_catalog")
-        prepare_applications(db, rebuild=True)
-    if version < 3:
-        create_catalog_view(db)
-        seed_demo_data(db, fresh=False)
-
-
-def prepare_users_and_applications(db):
-    if db.execute("PRAGMA table_info(users)").fetchone() is None:
-        create_users(db)
-
-    # Version 1 stored the company name directly in each internship.
-    if db.execute("PRAGMA table_info(internships)").fetchone() is None:
-        db.execute("""
-            CREATE TABLE internships (
-                id INTEGER PRIMARY KEY,
-                title TEXT NOT NULL,
-                company TEXT NOT NULL,
-                weeks INTEGER NOT NULL,
-                is_open INTEGER NOT NULL DEFAULT 1
-            )
-        """)
-        sql = "INSERT INTO internships (title, company, weeks) VALUES (?, ?, ?)"
-        db.executemany(sql, INITIAL_OFFERS)
-    prepare_applications(db)
-
-
-def prepare_catalog(db):
+# Older databases only. Keep student accounts, internship IDs and grades.
+def add_profile_columns(db):
     columns = []
     for row in db.execute("PRAGMA table_info(users)"):
         columns.append(row[1])
@@ -183,7 +156,9 @@ def prepare_catalog(db):
     if "gpa" not in columns:
         db.execute("ALTER TABLE users ADD COLUMN gpa REAL CHECK (gpa BETWEEN 0 AND 4)")
 
-    create_companies(db)
+
+def convert_internships(db):
+    # Older versions stored the company name instead of a company ID.
     db.execute("ALTER TABLE internships RENAME TO previous_internships")
     db.execute("INSERT OR IGNORE INTO companies (name) SELECT company FROM previous_internships ORDER BY id")
     create_internships(db)
@@ -192,56 +167,29 @@ def prepare_catalog(db):
         SELECT i.id, i.title, c.id, i.weeks, i.is_open
         FROM previous_internships AS i JOIN companies AS c ON c.name = i.company
     """)
-    # SQLite retargets child keys on rename. Relink the applications before dropping the old parent.
-    prepare_applications(db)
-    db.execute("DROP TABLE previous_internships")
 
 
-def prepare_applications(db, rebuild=False):
-    if db.execute("PRAGMA table_info(applications)").fetchone() is None:
-        create_applications(db)
-        return
-
-    links = {}
-    for row in db.execute("PRAGMA foreign_key_list(applications)"):
-        column = row[3]
-        table = row[2]
-        links[column] = table
-    expected = {"student_email": "users", "supervisor_email": "users", "internship_id": "internships"}
-    if not rebuild and links == expected:
-        return
-
+def convert_applications(db):
     db.execute("ALTER TABLE applications RENAME TO previous_applications")
     create_applications(db)
-    copy_applications(db)
-    db.execute("DROP TABLE previous_applications")
-
-
-def copy_applications(db):
-    # Old records without credentials must still link to users, without granting login.
-    db.execute("""
-        INSERT OR IGNORE INTO users (email, role)
-        SELECT DISTINCT student_email, 'student' FROM previous_applications
-    """)
-    cursor = db.cursor()
-    cursor.row_factory = sqlite3.Row
-    cursor.execute("SELECT rowid, * FROM previous_applications")
+    # Keep records with missing accounts, without giving those accounts a password.
+    db.execute("""INSERT OR IGNORE INTO users (email, role)
+                  SELECT DISTINCT student_email, 'student' FROM previous_applications""")
     status_names = {"قيد المراجعة": "Pending", "مقبول": "Accepted", "مرفوض": "Rejected"}
     training_names = {"لم يبدأ": "Not started", "قيد التدريب": "In progress", "مكتمل": "Completed"}
-    sql = """
-        INSERT INTO applications (rowid, student_email, internship_id, status,
-                                  supervisor_email, training_status, grade)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """
-    for row in cursor:
-        # Older versions had no supervisor, training status or grade columns.
+    sql = """INSERT INTO applications (rowid, student_email, internship_id, status,
+                                       supervisor_email, training_status, grade)
+             VALUES (?, ?, ?, ?, ?, ?, ?)"""
+    rows = db.execute("SELECT rowid, * FROM previous_applications")
+    rows.row_factory = sqlite3.Row
+    for row in rows:
         old = dict(row)
         supervisor = old.get("supervisor_email")
         if supervisor is not None:
             db.execute("INSERT OR IGNORE INTO users (email, role) VALUES (?, 'supervisor')", (supervisor,))
         status = old.get("status", "Pending")
         training = old.get("training_status", "Not started")
-        db.execute(sql, (
-            old["rowid"], old["student_email"], old["internship_id"],
-            status_names.get(status, status), supervisor, training_names.get(training, training), old.get("grade")
-        ))
+        db.execute(sql, (old["rowid"], old["student_email"], old["internship_id"],
+                         status_names.get(status, status), supervisor,
+                         training_names.get(training, training), old.get("grade")))
+    db.execute("DROP TABLE previous_applications")
