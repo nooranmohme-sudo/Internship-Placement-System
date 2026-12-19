@@ -50,10 +50,22 @@ Use the same project folder for all roles. Each installation stores its own reco
 | `data/accounts.py` | Student account creation and password verification |
 | `data/database.py` | Create the tables and sign-in accounts, and upgrade older databases |
 | `data/repositories.py`, `data/catalog.py`, `data/placements.py` | Database reads, writes and reports |
-| `tests/` | Tests using isolated SQLite databases, including Tkinter workflows |
+| `test_console.py` | Three console tests for GPA input and internship eligibility |
 
-Run the tests from the project directory:
+## Run the console tests
+
+From the folder containing `main.py`, run the following command.
 
 ```powershell
-python -m unittest discover -v
+python test_console.py
 ```
+
+The tests use Python's built-in `unittest` module. They call the GPA and eligibility checks directly without opening the app or changing the database.
+
+| Input | Expected result |
+| --- | --- |
+| GPA `3.0`, minimum `3.0`, one seat open | The student meets the minimum and can apply. |
+| GPA `2.5`, minimum `3.0`, one seat open | The app raises `ValidationError` because the GPA is too low. |
+| Letters `abc` in the GPA field | The app raises `ValidationError` because the input is not a number. |
+
+A successful run shows `Ran 3 tests` and ends with `OK`. The last two tests pass when the program rejects the input as expected.
