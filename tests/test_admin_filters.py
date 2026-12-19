@@ -2,14 +2,17 @@ import tkinter as tk
 from contextlib import closing
 from tkinter import ttk
 
-from data import database
+from data import catalog, database
 from pages.admin import AdminPage
-from tests.fixtures import DatabaseTestCase, find_button, find_row, prepare_without_samples, widgets
+from tests.fixtures import DatabaseTestCase, find_button, find_row, widgets
 
 
 class AdminFilterTests(DatabaseTestCase):
     def test_search_and_status_in_requests_tab(self):
-        prepare_without_samples()
+        database.prepare_database()
+        pending = catalog.save_offer("Web", "Test Company", 4)
+        accepted = catalog.save_offer("Python", "Test Company", 4)
+        rejected = catalog.save_offer("SQL", "Test Company", 4)
         first = "student@example.com"
         second = "sara_2@example.com"
         legacy = "legacy@example.com"
@@ -18,8 +21,9 @@ class AdminFilterTests(DatabaseTestCase):
             db.executemany("INSERT INTO users (email, role, full_name) VALUES (?, 'student', ?)",
                            [(second, "Sara Ahmed"), (legacy, None)])
             db.executemany("INSERT INTO applications (student_email, internship_id, status) VALUES (?, ?, ?)",
-                           [(first, 1, "Pending"), (first, 2, "Accepted"), (second, 1, "Pending"),
-                            (second, 3, "Rejected"), (legacy, 2, "Accepted")])
+                           [(first, pending, "Pending"), (first, accepted, "Accepted"),
+                            (second, pending, "Pending"), (second, rejected, "Rejected"),
+                            (legacy, accepted, "Accepted")])
         window = self.make_window()
         page = AdminPage(window, "admin@example.com", window.destroy)
         window.update()
@@ -54,7 +58,7 @@ class AdminFilterTests(DatabaseTestCase):
         first_request = find_row(page.requests, "email", first)
         page.requests.selection_set(first_request)
         accept.invoke()
-        self.assertIn("The student already has an accepted internship (Python Application Development)", page.message.cget("text"))
+        self.assertIn("The student already has an accepted internship (Python)", page.message.cget("text"))
         self.assertEqual(page.requests.set(first_request, "status"), "Pending")
         search.delete(0, tk.END)
         search.insert(0, "_2@")

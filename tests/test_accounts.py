@@ -1,12 +1,45 @@
 import sqlite3
 from contextlib import closing
 
-from data import accounts, database, placements
+from data import accounts, catalog, database, placements
 from business_logic import services
-from tests.fixtures import DatabaseTestCase
+from tests.fixtures import DatabaseTestCase, TEST_PASSWORDS
 
 
 class AccountTests(DatabaseTestCase):
+    def test_new_database_starts_with_only_the_three_logins(self):
+        for role, password in TEST_PASSWORDS.items():
+            self.assertEqual(accounts.get_login_role(role + "@example.com", password), role)
+        with closing(database.connect_db()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual(catalog.student_profiles(), [("student@example.com", None, None)])
+        self.assertEqual(catalog.list_companies(), [])
+        self.assertEqual(catalog.list_offers(), [])
+        self.assertEqual(placements.all_applications(), [])
+        self.assertEqual(placements.assigned_students("supervisor@example.com"), [])
+
+    def test_upgrade_and_restart_keep_only_existing_records(self):
+        student = services.register_student("Alex", "alex@example.test", 3, "TestStudent1")
+        offer = services.save_offer("Design", "Test Company", 5, capacity=2)
+        self.assertTrue(services.submit_application(student, offer))
+        self.assertTrue(services.decide_application(student, offer, "Accepted"))
+        supervisor = "supervisor@example.com"
+        self.assertTrue(placements.assign_supervisor(student, offer, supervisor))
+        self.assertTrue(placements.save_evaluation(supervisor, student, offer, "Completed", 94))
+        with closing(database.connect_db()) as db, db:
+            db.execute("PRAGMA user_version = 3")
+        database.prepare_database()
+        database.prepare_database()
+        self.assertEqual(accounts.get_login_role(student, "TestStudent1"), "student")
+        self.assertEqual(catalog.list_companies(), ["Test Company"])
+        self.assertEqual(len(catalog.list_offers()), 1)
+        self.assertEqual(len(placements.all_applications()), 1)
+        self.assertEqual(len(placements.assigned_students(supervisor)), 1)
+        self.assertEqual(placements.student_applications(student), [
+            ("Design", "Test Company", "Accepted", "Completed", 94)
+        ])
+
     def test_registration_validation_credentials_and_existing_roles(self):
         for name, email, gpa, password in [
             (" ", "new@example.test", 3, "Password12"),

@@ -1,8 +1,6 @@
 import sqlite3
 from pathlib import Path
 
-from data.sample_data import add_initial_offers, add_new_placements, seed_demo_data
-
 
 DATABASE = Path(__file__).resolve().parent.parent / "student_training.db"
 
@@ -45,7 +43,6 @@ def prepare_database():
 
         if version < 3:
             prepare_tables(db, version)
-        add_new_placements(db)
         db.execute("PRAGMA user_version = 4")
         db.commit()
     finally:
@@ -57,7 +54,6 @@ def prepare_tables(db, version):
     tables = []
     for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
         tables.append(row[0])
-    fresh = version == 0 and not tables
 
     if version == 0 and "users" not in tables:
         create_users(db)
@@ -71,7 +67,6 @@ def prepare_tables(db, version):
             convert_internships(db)
         else:
             create_internships(db)
-            add_initial_offers(db)
     else:
         db.execute("DROP VIEW IF EXISTS internship_catalog")
 
@@ -84,7 +79,6 @@ def prepare_tables(db, version):
         db.execute("DROP TABLE previous_internships")
 
     create_catalog_view(db)
-    seed_demo_data(db, fresh)
 
 
 def create_users(db):

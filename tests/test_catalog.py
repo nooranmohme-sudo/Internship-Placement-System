@@ -3,7 +3,7 @@ from contextlib import closing
 
 from business_logic import services
 from data import catalog, database, placements
-from tests.fixtures import DatabaseTestCase, prepare_without_samples
+from tests.fixtures import DatabaseTestCase
 
 
 class CatalogTests(DatabaseTestCase):
@@ -62,15 +62,15 @@ class CatalogTests(DatabaseTestCase):
             self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (4,))
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             current_users = db.execute("SELECT email, role, password_hash FROM users").fetchall()
-            self.assertTrue(set(users).issubset(current_users))
+            self.assertCountEqual(current_users, users)
             current_offers = db.execute("SELECT id, title, company, weeks, is_open FROM internship_catalog").fetchall()
-            self.assertTrue(set(offers).issubset(current_offers))
+            self.assertCountEqual(current_offers, offers)
             self.assertEqual(db.execute("SELECT rowid, * FROM applications").fetchall(), applications)
             self.assertEqual(db.execute("SELECT COUNT(DISTINCT company_id) FROM internships WHERE id IN (11, 12)").fetchone(), (1,))
-        self.assertEqual(catalog.student_profiles("student@example.com"), [("student@example.com", "Nour Ahmed", 3.6)])
+        self.assertEqual(catalog.student_profiles("student@example.com"), [("student@example.com", None, None)])
 
     def test_eligibility_capacity_and_validation(self):
-        prepare_without_samples()
+        database.prepare_database()
         email = "student@example.com"
         other = "second@example.test"
         with closing(database.connect_db()) as db, db:
@@ -113,7 +113,7 @@ class CatalogTests(DatabaseTestCase):
         self.assertEqual((row["capacity"], row["available_seats"]), (1, 0))
 
     def test_two_admins_accepting_the_last_seat(self):
-        prepare_without_samples()
+        database.prepare_database()
         first = services.register_student("First", "first@example.test", 3, "TestStudent1")
         second = services.register_student("Second", "second@example.test", 3, "TestStudent2")
         offer = services.save_offer("Python", "Demo", 4, capacity=1)
@@ -132,7 +132,7 @@ class CatalogTests(DatabaseTestCase):
         self.assertEqual(self.get_offer(offer)["available_seats"], 0)
 
     def test_only_one_acceptance_across_concurrent_offers(self):
-        prepare_without_samples()
+        database.prepare_database()
         email = "student@example.com"
         python = services.save_offer("Python", "Demo", 4, capacity=2)
         sql = services.save_offer("SQL", "Demo", 4, capacity=2)
@@ -151,4 +151,5 @@ class CatalogTests(DatabaseTestCase):
         self.assertEqual(remaining[accepted_id], 1)
         self.assertEqual(remaining[pending_id], 2)
         self.assertTrue(services.decide_application(email, pending_id, "Rejected"))
-        self.assertTrue(services.submit_application(email, 1))
+        other = services.save_offer("Web", "Demo", 4, capacity=1)
+        self.assertTrue(services.submit_application(email, other))

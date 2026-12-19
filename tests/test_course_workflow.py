@@ -5,14 +5,13 @@ from unittest.mock import patch
 from data import placements
 from main import PlacementApp
 from tests.fixtures import (
-    DatabaseTestCase, TEST_PASSWORDS, click, find_row, open_tab, prepare_without_samples, widgets,
+    DatabaseTestCase, TEST_PASSWORDS, click, find_row, open_tab, widgets,
 )
 
 
 class CourseWorkflowTest(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        prepare_without_samples()
         self.root = self.make_window()
         self.root.withdraw()
         self.callback_errors = []
@@ -197,7 +196,7 @@ class CourseWorkflowTest(DatabaseTestCase):
         placements.prepare_database()
         student = "student@example.com"
         supervisor = "supervisor@example.com"
-        offer = placements.available_internships(student)[0][0]
+        offer = placements.add_internship("Testing", "Training Centre", 4)
         placements.submit_application(student, offer)
         placements.decide_application(student, offer, "Accepted")
         placements.assign_supervisor(student, offer, supervisor)

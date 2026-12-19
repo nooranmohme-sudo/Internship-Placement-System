@@ -31,12 +31,6 @@ class DatabaseTestCase(unittest.TestCase):
         return window
 
 
-def prepare_without_samples():
-    """Start isolated workflow tests with their own students and applications."""
-    with patch.object(database, "seed_demo_data"), patch.object(database, "add_new_placements"):
-        database.prepare_database()
-
-
 def widgets(parent, kind):
     found = []
     for child in parent.winfo_children():
