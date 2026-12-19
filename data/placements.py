@@ -1,21 +1,13 @@
 from contextlib import closing
 
-from business_logic.services import decide_application, submit_application
-from data import catalog, repositories
-from data.database import connect_db, prepare_database
+from data import repositories
+from data.database import connect_db
 
 TRAINING_STATES = ("Not started", "In progress", "Completed")
 APPLICATION_STATUSES = ("Pending", "Accepted", "Rejected")
 
 
 # Student dashboard
-def available_internships(email):
-    offers = []
-    for row in catalog.list_offers(email):
-        offers.append((row["id"], row["title"], row["company"], row["weeks"]))
-    return offers
-
-
 def student_applications(email):
     sql = """
         SELECT i.title, i.company, a.status, a.training_status, a.grade
@@ -28,10 +20,6 @@ def student_applications(email):
 
 
 # Admin dashboard
-def add_internship(title, company, weeks):
-    return catalog.save_offer(title, company, weeks)
-
-
 def all_applications(search="", status=""):
     # An empty status includes every application.
     sql = """

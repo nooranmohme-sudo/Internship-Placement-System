@@ -1,4 +1,3 @@
-from business_logic.services import parse_gpa, save_offer, save_student_profile
 from data import repositories
 
 
