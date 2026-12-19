@@ -26,7 +26,7 @@ Select **Student Sign Up**, enter your full name, a new email address, your GPA 
 
 ## First use
 
-A new installation starts with the three sign-in accounts above. The company, internship and application lists are empty. The report shows zero requests for each status. Existing installations keep their saved records, including any records created by older versions.
+A new installation starts with the three sign-in accounts above. The company, internship and application lists are empty. The report shows zero requests for each status. The app reuses an existing version 4 database without resetting its records. It does not upgrade older databases. Keep a backup of your database before switching versions.
 
 1. Sign in as the administrator. Open **Companies** to add a company, then **Internships** to create its first opportunity.
 2. Register a student with **Student Sign Up**, or use the built-in student account. The built-in account starts without a name or GPA. Use **Student Profiles** as the administrator to enter them before applying to an internship with a minimum GPA.
@@ -48,7 +48,7 @@ Use the same project folder for all roles. Each installation stores its own reco
 | `main.py`, `pages/` | Application entry point, sign-in and sign-up forms, dashboards and reports |
 | `business_logic/services.py` | Registration validation, GPA and seat checks, and placement decisions |
 | `data/accounts.py` | Student account creation and password verification |
-| `data/database.py` | Create the tables and sign-in accounts, and upgrade older databases |
+| `data/database.py` | Create the tables, internship view and three built-in accounts on first use |
 | `data/repositories.py`, `data/catalog.py`, `data/placements.py` | Database reads, writes and reports |
 | `test_console.py` | Three console tests for GPA input and internship eligibility |
 

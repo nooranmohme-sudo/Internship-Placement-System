@@ -24,61 +24,30 @@ def connect_db():
     return db
 
 
-def database_version(db):
-    return db.execute("PRAGMA user_version").fetchone()[0]
-
-
 def prepare_database():
     db = connect_db()
     try:
-        if database_version(db) == 4:
-            return
-        # Another window can finish setup while we wait for the write lock.
-        db.execute("BEGIN IMMEDIATE")
-        version = database_version(db)
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            # Another window may finish setup while we wait for the write lock.
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
         if version == 4:
             return
-        if version not in (0, 1, 2, 3):
-            raise sqlite3.DatabaseError("Unsupported database version")
 
-        if version < 3:
-            prepare_tables(db, version)
+        # Leave any other existing database untouched.
+        if version != 0 or db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+            raise sqlite3.DatabaseError("Unsupported database format.")
+
+        create_users(db)
+        create_companies(db)
+        create_internships(db)
+        create_applications(db)
+        create_catalog_view(db)
         db.execute("PRAGMA user_version = 4")
         db.commit()
     finally:
         db.close()
-
-
-def prepare_tables(db, version):
-    # Version zero can mean a new file or an older database with real requests.
-    tables = []
-    for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
-        tables.append(row[0])
-
-    if version == 0 and "users" not in tables:
-        create_users(db)
-    elif version < 2:
-        add_profile_columns(db)
-
-    old_offers = version < 2 and "internships" in tables
-    if version < 2:
-        create_companies(db)
-        if old_offers:
-            convert_internships(db)
-        else:
-            create_internships(db)
-    else:
-        db.execute("DROP VIEW IF EXISTS internship_catalog")
-
-    if "applications" in tables:
-        convert_applications(db)
-    else:
-        create_applications(db)
-    # Remove the old internships only after moving the applications that refer to them.
-    if old_offers:
-        db.execute("DROP TABLE previous_internships")
-
-    create_catalog_view(db)
 
 
 def create_users(db):
@@ -138,52 +107,3 @@ def create_catalog_view(db):
                              WHERE internship_id = i.id AND status = 'Accepted') AS available_seats
         FROM internships AS i JOIN companies AS c ON c.id = i.company_id
     """)
-
-
-# Older databases only. Keep student accounts, internship IDs and grades.
-def add_profile_columns(db):
-    columns = []
-    for row in db.execute("PRAGMA table_info(users)"):
-        columns.append(row[1])
-    if "full_name" not in columns:
-        db.execute("ALTER TABLE users ADD COLUMN full_name TEXT")
-    if "gpa" not in columns:
-        db.execute("ALTER TABLE users ADD COLUMN gpa REAL CHECK (gpa BETWEEN 0 AND 4)")
-
-
-def convert_internships(db):
-    # Older versions stored the company name instead of a company ID.
-    db.execute("ALTER TABLE internships RENAME TO previous_internships")
-    db.execute("INSERT OR IGNORE INTO companies (name) SELECT company FROM previous_internships ORDER BY id")
-    create_internships(db)
-    db.execute("""
-        INSERT INTO internships (id, title, company_id, weeks, is_open)
-        SELECT i.id, i.title, c.id, i.weeks, i.is_open
-        FROM previous_internships AS i JOIN companies AS c ON c.name = i.company
-    """)
-
-
-def convert_applications(db):
-    db.execute("ALTER TABLE applications RENAME TO previous_applications")
-    create_applications(db)
-    # Keep records with missing accounts, without giving those accounts a password.
-    db.execute("""INSERT OR IGNORE INTO users (email, role)
-                  SELECT DISTINCT student_email, 'student' FROM previous_applications""")
-    status_names = {"قيد المراجعة": "Pending", "مقبول": "Accepted", "مرفوض": "Rejected"}
-    training_names = {"لم يبدأ": "Not started", "قيد التدريب": "In progress", "مكتمل": "Completed"}
-    sql = """INSERT INTO applications (rowid, student_email, internship_id, status,
-                                       supervisor_email, training_status, grade)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"""
-    rows = db.execute("SELECT rowid, * FROM previous_applications")
-    rows.row_factory = sqlite3.Row
-    for row in rows:
-        old = dict(row)
-        supervisor = old.get("supervisor_email")
-        if supervisor is not None:
-            db.execute("INSERT OR IGNORE INTO users (email, role) VALUES (?, 'supervisor')", (supervisor,))
-        status = old.get("status", "Pending")
-        training = old.get("training_status", "Not started")
-        db.execute(sql, (old["rowid"], old["student_email"], old["internship_id"],
-                         status_names.get(status, status), supervisor,
-                         training_names.get(training, training), old.get("grade")))
-    db.execute("DROP TABLE previous_applications")
